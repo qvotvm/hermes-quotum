@@ -2,6 +2,7 @@
 
 ## 0.5.0 (2026-12-05)
 
+- PAYG chat asks for each model's catalog default output limit instead of a fixed 2048 tokens, so reasoning models keep room for the answer; fall back to 8192 before the catalog loads.
 - add profile-scoped sponsored tester keys, after PAYG and before seats, in the existing Hermes Keys card.
 - use authenticated tester models, chat and account endpoints within the existing destination guard. disable SDK retries and credential fallback hints; preserve tester error guidance in JSON and SSE.
 - show USDG balance, UTC expiry and day limit in usage, plus the latest 50 tester receipts in Seals. keep X search and preflight seat-only.

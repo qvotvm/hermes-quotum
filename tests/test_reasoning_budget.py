@@ -163,7 +163,7 @@ class ReasoningBudgetTests(Base):
                     self.client_for(self.fixtures['normal']).chat.completions.create(model='chosen', messages=[], **limits)
                     wire = json.loads(self.calls[0].content)
                     self.assertEqual({k: wire[k] for k in ('max_tokens', 'max_completion_tokens') if k in wire}, limits)
-            self.assertEqual(self.plugin.quotum.get_max_tokens('chosen'), 2048 if enabled else None)
+            self.assertEqual(self.plugin.quotum.get_max_tokens('chosen'), 8192 if enabled else None)
 
     def test_504_429_and_connect_failures_default_to_one_attempt(self):
         for enabled in self.modes():

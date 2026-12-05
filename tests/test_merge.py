@@ -29,7 +29,7 @@ class MergeTest(Base):
         for row in body['data']:
             self.assertLessEqual(self.plugin.quotum.get_max_tokens(row['id']), row['max_tokens'])
             self.assertLessEqual(self.plugin.quotum.get_max_tokens(row['id']), row['max_completion_tokens'])
-        self.assertEqual(self.plugin.quotum.get_max_tokens(None), 2048)
+        self.assertEqual(self.plugin.quotum.get_max_tokens(None), 8192)
         self.assertTrue(all(req.get_header('Authorization') is None for req in self.seen))
 
     def test_captured_nokey_and_badkey_are_nested_401(self):

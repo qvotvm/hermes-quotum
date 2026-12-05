@@ -186,6 +186,7 @@ def _private_trace(name: str, info: dict) -> None:
 
 
 OUTPUT_BUDGET_CODE = "quotum_reasoning_budget_exhausted"
+_PAYG_OUTPUT: dict[str, int] = {}
 
 
 class _OutputBudget:
@@ -713,6 +714,11 @@ class QuotumProfile(ProviderProfile):
         if payg_key():
             try:
                 rows = _get_json(f"{PAYG_BASE}/models", timeout=timeout).get("data") or []
+                _PAYG_OUTPUT.clear()
+                _PAYG_OUTPUT.update({r["id"]: min(n for n in (r.get("default_max_tokens"), r.get("max_tokens"), r.get("max_completion_tokens"))
+                                                   if type(n) is int and n > 0)
+                                     for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)
+                                     and any(type(r.get(k)) is int and r[k] > 0 for k in ("default_max_tokens", "max_tokens", "max_completion_tokens"))})
                 return [r["id"] for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)
                         and r.get("privacy") in ("private", "anonymized")
                         and payg.model_id(r["id"], payg.credentials(api_key or ""))
@@ -741,7 +747,7 @@ class QuotumProfile(ProviderProfile):
     def get_max_tokens(self, model: str | None) -> int | None:
         if payg.mode() == "sponsored":
             return None
-        return payg.OUTPUT_LIMIT if payg_key() else super().get_max_tokens(model)
+        return _PAYG_OUTPUT.get(model or "", payg.OUTPUT_LIMIT) if payg_key() else super().get_max_tokens(model)
 
     def fetch_account_usage(self, *, base_url: str | None = None, api_key: str | None = None):
         from agent.account_usage import AccountUsageSnapshot, AccountUsageWindow

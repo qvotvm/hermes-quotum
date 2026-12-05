@@ -7,7 +7,7 @@ from typing import Any
 
 VERSION = "0.5.0"
 KEY_ENV = "QUOTUM_PAYG_KEY"
-OUTPUT_LIMIT = 2048
+OUTPUT_LIMIT = 8192
 BASE = "https://quotum.org/api/payg/v1"
 SPONSORED_KEY_ENV = "QUOTUM_SPONSORED_KEY"
 SPONSORED_BASE = BASE + "/sponsored"
