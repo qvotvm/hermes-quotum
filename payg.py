@@ -19,6 +19,9 @@ PAUSED_CODES = frozenset({
 })
 
 
+RECONCILING_CODES = frozenset({"reconciliation-required", "paused-soft", "paused-hard"})
+
+
 def error_code(body: Any) -> str:
     error = body.get("error", body) if isinstance(body, dict) else body
     return str(error.get("code", "")) if isinstance(error, dict) else str(error or "")
@@ -30,6 +33,9 @@ def error_message(status: int, body: Any = None) -> str:
     if status == 400 and code in {"input-limit", "context_length_exceeded"}:
         return input_limit_message(body)
     if status == 403:
+        if code == "model-not-in-key":
+            return ("this key does not include this model. officina-* models run on your seat key (QUOTUM_SEAT_KEY from https://quotum.org/seat); "
+                    "other models need a project key created with them at https://quotum.org/payg.")
         if code in {"key-model-scope", "project-model-not-allowed", "model-key-policy", "key-scope"}:
             return "payg access denied for this model or operation. choose a model allowed by your project key at https://quotum.org/payg."
         return "payg access denied. check project access or redeem an invite at https://quotum.org/payg."
@@ -37,6 +43,8 @@ def error_message(status: int, body: Any = None) -> str:
         if code == "session_limit":
             return "payg session limit reached. raise the session limit at https://quotum.org/payg."
         return "payg insufficient balance. top up your project at https://quotum.org/payg."
+    if code in RECONCILING_CODES:
+        return "quotum is reconciling payments. retry in a minute; your key and balance are kept."
     if status == 503 or code in PAUSED_CODES:
         return "payg intake is paused. check https://quotum.org/payg and wait for intake to reopen."
     if status == 401:
@@ -127,6 +135,10 @@ def public_error_code(status: int, body: Any) -> str:
     """Use fixed codes rather than reflecting untrusted upstream text."""
     if status == 400 and error_code(body) in {"input-limit", "context_length_exceeded"}:
         return "context_length_exceeded"
+    if status == 403 and error_code(body) == "model-not-in-key":
+        return "model-not-in-key"
+    if status == 503 and error_code(body) in RECONCILING_CODES:
+        return "reconciling"
     if status == 403 and error_code(body) in {"key-model-scope", "project-model-not-allowed", "model-key-policy", "key-scope"}:
         return error_code(body)
     if status == 402:

@@ -35,3 +35,34 @@ class OfficinaTest(unittest.TestCase):
             client.chat.completions.create(model='officina-inkling-2-mini', messages=[{"role": "user", "content": "hi"}])
         self.assertIn('officina-inkling-2-mini', str(raised.exception))
         self.assertIn('2026-12-07T00:00:00Z', str(raised.exception))
+
+    def _payg_officina(self, model):
+        self.payg = test_modes.ModesTest.payg.__get__(self)
+        self.payg()
+        seen = []
+        def handle(request):
+            seen.append(request)
+            return httpx.Response(200, json={"id": "chat-test", "object": "chat.completion", "choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
+        client = self.sdk_client(handle)
+        client.chat.completions.create(model=model, messages=[{"role": "user", "content": "hi"}], extra_body={"venice_parameters": {"include_venice_system_prompt": False}})
+        return seen
+
+    def test_payg_mode_routes_officina_on_seat_key(self):
+        with patch.object(self.plugin.model_health, 'check', side_effect=AssertionError('no Venice health for Officina')):
+            seen = self._payg_officina('officina-qwen4-35b')
+        self.assertEqual(str(seen[0].url), 'https://api.quotum.org/v1/chat/completions')
+        self.assertEqual(seen[0].headers['authorization'], 'Bearer ' + SEAT_KEY)
+        self.assertNotIn('venice_parameters', json.loads(seen[0].content))
+        self.assertEqual(json.loads(seen[0].content)['model'], 'officina-qwen4-35b')
+
+    def test_payg_mode_keeps_project_key_for_other_models(self):
+        seen = self._payg_officina('openai-gpt-6-luna')
+        self.assertEqual(str(seen[0].url), 'https://quotum.org/api/payg/v1/chat/completions')
+        self.assertEqual(seen[0].headers['authorization'], 'Bearer ' + test_modes.PAYG_KEY)
+
+    def test_payg_mode_without_seat_key_keeps_project_key(self):
+        import os
+        os.environ.pop('QUOTUM_SEAT_KEY')
+        seen = self._payg_officina('officina-qwen4-35b')
+        self.assertEqual(str(seen[0].url), 'https://quotum.org/api/payg/v1/chat/completions')
+        self.assertEqual(seen[0].headers['authorization'], 'Bearer ' + test_modes.PAYG_KEY)

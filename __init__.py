@@ -495,7 +495,22 @@ def _payg_client(client_kwargs: dict[str, Any], *, sponsored: bool = False) -> A
             request.headers["authorization"] = "Bearer " + current_key
             decision = None
             if request.method == "POST" and request.url.path.endswith("/chat/completions"):
+                officina = None
                 if not sponsored:
+                    try:
+                        data = json.loads(request.read())
+                        seat = payg.secret(API_KEY_ENV)
+                        if str(data.get("model", "")).startswith("officina-") and seat:
+                            data.pop("venice_parameters", None)
+                            officina = (data, seat)
+                    except (ValueError, AttributeError):
+                        pass
+                if officina:
+                    # Officina runs on the seat's free quota; the project key never carries it.
+                    headers = [(k, v) for k, v in request.headers.items() if k.lower() not in ("content-length", "host", "authorization")]
+                    request = httpx.Request(request.method, OFFICINA_BASE + "/chat/completions", headers=headers + [("authorization", "Bearer " + officina[1])],
+                                            content=json.dumps(officina[0]).encode(), extensions=request.extensions)
+                elif not sponsored:
                     request, decision = _health_request(request, actual_key)
                 request.headers.setdefault("idempotency-key", str(uuid.uuid4()))
                 # Seat preflight is deliberately skipped: its meter and prices do not apply to PAYG.

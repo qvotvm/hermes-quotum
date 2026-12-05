@@ -185,7 +185,7 @@ class ModesTest(unittest.TestCase):
     def test_payg_chat_errors_one_line_no_retries_or_key_echo(self):
         self.payg()
         cases = [(403, "invite-required", "check project access"), (402, "insufficient_credit", "top up"),
-                 (503, "reconciliation-required", "wait for intake"), (503, "pilot-loss-limit", "wait for intake"),
+                 (503, "reconciliation-required", "retry in a minute"), (503, "paused-soft", "retry in a minute"), (403, "model-not-in-key", "seat key"), (503, "pilot-loss-limit", "wait for intake"),
                  (401, "invalid-key", "create a new"), (403, "key-model-scope", "choose a model")]
         for status, code, action in cases:
             with self.subTest(code=code):
