@@ -392,10 +392,14 @@ def _quotum_client(client_kwargs: dict[str, Any]) -> Any:
 
     class QuotumTransport(httpx.HTTPTransport):
         def handle_request(self, request: httpx.Request) -> httpx.Response:
+            if payg.mode() != "seat":
+                raise ValueError("quotum mode changed; recreate the client or restart Hermes and the gateway")
             if request.url.scheme != "https" or request.url.host != "api.venice.ai" or request.url.port not in (None, 443):
                 raise ValueError("quotum inference requires https://api.venice.ai")
             auth = request.headers.get("authorization", "")
             key = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            if key.startswith("qt_") or (key and key in (payg_key(), payg.secret(payg.SPONSORED_KEY_ENV))):
+                raise ValueError("quotum seat inference refuses a project or tester key")
             decision = None
             if request.method == "POST" and request.url.path.endswith("/chat/completions"):
                 request, decision = _health_request(request, key)
@@ -453,13 +457,19 @@ def _payg_client(client_kwargs: dict[str, Any], *, sponsored: bool = False) -> A
         def handle_request(self, request: httpx.Request) -> httpx.Response:
             if request.url.scheme != "https" or request.url.host != "quotum.org" or request.url.port not in (None, 443) or not request.url.path.startswith("/api/payg/v1/"):
                 raise ValueError("quotum payg inference requires https://quotum.org/api/payg/v1")
+            expected_mode = "sponsored" if sponsored else "payg"
+            current_key = payg.secret(payg.SPONSORED_KEY_ENV) if sponsored else payg_key()
+            if payg.mode() != expected_mode or not current_key:
+                raise ValueError("quotum mode changed or key removed; recreate the client or restart Hermes and the gateway")
+            if not sponsored and request.url.path.startswith("/api/payg/v1/sponsored"):
+                raise ValueError("quotum payg inference refuses the tester path")
             if sponsored:
                 if request.url.query or request.url.path != "/api/payg/v1/sponsored/chat/completions":
                     raise ValueError("quotum tester inference requires its chat path without a query")
-                # Pin the selected tester credential even if the SDK is cloned with another key.
-                request.headers["authorization"] = "Bearer " + key
             auth = request.headers.get("authorization", "")
             actual_key = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            # Resolve the active mode's bearer for each request, including SDK clones.
+            request.headers["authorization"] = "Bearer " + current_key
             decision = None
             if request.method == "POST" and request.url.path.endswith("/chat/completions"):
                 if not sponsored:
@@ -478,14 +488,14 @@ def _payg_client(client_kwargs: dict[str, Any], *, sponsored: bool = False) -> A
                     body = json.loads(response.read())
                 except Exception:
                     body = None
-                error = (payg.sponsored_error(response.status_code, payg.redact_keys(body, payg.credentials(actual_key, key))) if sponsored else
+                error = (payg.sponsored_error(response.status_code, payg.redact_keys(body, payg.credentials(actual_key, key, current_key))) if sponsored else
                          {"code": payg.public_error_code(response.status_code, body), "message": payg.error_message(response.status_code, body)})
                 headers = _error_headers(response.headers, terminal=True)
                 payg.close_quietly(response)
                 headers["x-should-retry"] = "false"
                 return _health_response(httpx.Response(response.status_code, headers=headers,
                                       json={"error": error}, request=request), decision)
-            return _health_response(_safe_stream(response, sponsored_mode=sponsored, payg_mode=True, streaming=_stream_requested(request), keys=payg.credentials(actual_key, key), request=request), decision)
+            return _health_response(_safe_stream(response, sponsored_mode=sponsored, payg_mode=True, streaming=_stream_requested(request), keys=payg.credentials(actual_key, key, current_key), request=request), decision)
 
         def close(self):
             payg.close_quietly(self.transport)
@@ -638,6 +648,8 @@ def classify_error(error: Any = None, *, status_code: int | None = None, error_c
         return {"reason": "format_error", "retryable": False, "should_compress": False,
                 "should_rotate_credential": False, "should_fallback": False}
     if payg.mode() == "sponsored":
+        if status_code not in (401, 402, 403, 503):
+            return None
         return {"reason": "auth_permanent" if status_code == 401 else "billing" if status_code == 402 else "server_error" if status_code and status_code >= 500 else "format_error",
                 "retryable": False, "should_rotate_credential": False, "should_fallback": False,
                 "error_context": {"message": payg.sponsored_error(status_code, body or {"code": error_code, "message": message})["message"]}}
@@ -656,6 +668,25 @@ def classify_error(error: Any = None, *, status_code: int | None = None, error_c
 
 class QuotumProfile(ProviderProfile):
     """A quotum seat's Venice key: the seat's catalog, its meter in /usage, no Venice system prompt."""
+
+    def resolve_api_key_secret(self) -> tuple[str, str]:
+        # Returning a tuple, even when empty, bypasses Hermes's env/pool fallback.
+        mode = payg.mode()
+        source = {"payg": PAYG_KEY_ENV, "sponsored": payg.SPONSORED_KEY_ENV, "seat": API_KEY_ENV}[mode]
+        return payg.secret(source), source
+
+    def runtime_base_url(self, *, api_key: str, default: str, env_url: str) -> str:
+        key, source = self.resolve_api_key_secret()
+        if api_key != key:
+            raise ValueError("quotum credential does not match the active mode; resolve credentials again")
+        return {PAYG_KEY_ENV: PAYG_BASE, payg.SPONSORED_KEY_ENV: payg.SPONSORED_BASE, API_KEY_ENV: VENICE_BASE}[source]
+
+    def prepare_pool_entry(self, entry: Any, api_key: str) -> str:
+        # Pool routes may carry a base saved in another mode and bypass URL resolution.
+        raise ValueError("quotum uses active profile keys; remove pooled credentials and restart Hermes and the gateway")
+
+    def seed_pool_credentials(self, **_: Any) -> list[dict]:
+        return []
 
     def fetch_models(self, *, api_key: str | None = None, base_url: str | None = None, timeout: float = TIMEOUT) -> list[str] | None:
         if payg.mode() == "sponsored":

@@ -15,6 +15,7 @@ import openai
 
 from test_modes import ModesTest, PAYG_KEY, SEAT_KEY, ROOT, HERMES_SOURCE, load
 from test_plugin import error_classifier
+from hermes_cli import auth as hermes_auth
 
 Base = ModesTest
 del ModesTest
@@ -149,9 +150,12 @@ class SponsoredTests(Base):
                 self.assertEqual(len(requests), 1)
                 self.assertIn(text, caught.exception.body['message'])
                 verdict = self.plugin.classify_error(status_code=status, body=caught.exception.body)
-                self.assertIn(text, verdict['error_context']['message'])
-                for flag in ('retryable', 'should_rotate_credential', 'should_fallback'):
-                    self.assertFalse(verdict[flag])
+                if status in (401, 402, 403, 503):
+                    self.assertIn(text, verdict['error_context']['message'])
+                    for flag in ('retryable', 'should_rotate_credential', 'should_fallback'):
+                        self.assertFalse(verdict[flag])
+                else:
+                    self.assertIsNone(verdict)
                 if code == 'invalid-key':
                     self.assertEqual(caught.exception.body['message'], 'tester key invalid or the tester window ended · get a new key at https://quotum.org/try')
                 else:
@@ -165,6 +169,9 @@ class SponsoredTests(Base):
                 ctx = error_classifier._Ctx(Exception(text), status, body, text, 'quotum', MODEL, 0, 200000, 0)
                 with patch.object(sys.modules['providers'], 'get_provider_profile', return_value=self.plugin.quotum, create=True):
                     verdict = error_classifier._profile_verdict(ctx)
+                if status not in (401, 402, 403, 503):
+                    self.assertIsNone(verdict)
+                    continue
                 self.assertIsNotNone(verdict)
                 self.assertFalse(verdict['retryable'])
                 context = error_classifier._shape_context(ctx, verdict, hooked=True)
@@ -186,7 +193,7 @@ class SponsoredTests(Base):
                         list(stream)
                 self.assertIn(text, str(caught.exception))
                 verdict = self.plugin.classify_error(body=caught.exception.body)
-                self.assertFalse(verdict['should_fallback'])
+                self.assertIsNone(verdict)
 
     def test_usage_balance_expiry_day_limit_without_receipts(self):
         self.sponsored()
@@ -245,12 +252,103 @@ class SponsoredTests(Base):
 
     def test_error_redacts_pinned_key_after_profile_switch(self):
         self.sponsored()
-        client = self.sdk_client(lambda req: httpx.Response(503, json={
-            'error': {'code': 'sponsored_disabled', 'message': KEY}}))
+        client = self.sdk_client(lambda req: self.fail('removed tester key reached transport'))
         os.environ.pop('QUOTUM_SPONSORED_KEY')
-        with self.assertRaises(openai.APIStatusError) as caught:
+        with self.assertRaises(openai.APIConnectionError) as caught:
             client.chat.completions.create(model=MODEL, messages=[])
+        self.assertIn('mode changed or key removed', str(caught.exception.__cause__))
         self.assertNotIn(KEY, str(caught.exception))
+
+    def test_real_hermes_resolver_tracks_modes_after_import(self):
+        for initial_sponsored in (False, True):
+            with self.subTest(initial_sponsored=initial_sponsored):
+                os.environ['QUOTUM_SPONSORED_KEY'] = KEY if initial_sponsored else ''
+                plugin = load('quotum_runtime_switch_test', ROOT / '__init__.py', True)
+                q = plugin.quotum
+                # Registry defaults retain the import-time base, as in a running gateway.
+                config = hermes_auth._api_key_provider('quotum', q.display_name, q.base_url, q.env_vars)
+                with patch.object(hermes_auth, '_registry_lookup', return_value=config), \
+                        patch.object(hermes_auth, '_credential_profile', return_value=q), \
+                        patch.object(hermes_auth, 'provider_env_base_url', return_value='https://elsewhere.example'), \
+                        patch.object(hermes_auth, '_model_level_key_env', side_effect=AssertionError('generic credentials used')):
+                    for mode, key, source, base in (
+                        ('sponsored', KEY, 'QUOTUM_SPONSORED_KEY', plugin.payg.SPONSORED_BASE),
+                        ('seat', SEAT_KEY, 'QUOTUM_SEAT_KEY', plugin.VENICE_BASE),
+                        ('payg', PAYG_KEY, 'QUOTUM_PAYG_KEY', plugin.PAYG_BASE),
+                    ):
+                        os.environ['QUOTUM_SPONSORED_KEY'] = KEY if mode != 'seat' else ''
+                        os.environ['QUOTUM_PAYG_KEY'] = PAYG_KEY if mode == 'payg' else ''
+                        creds = hermes_auth.resolve_api_key_provider_credentials('quotum')
+                        self.assertEqual((creds['api_key'], creds['base_url'], creds['source']), (key, base, source))
+                os.environ.pop('QUOTUM_PAYG_KEY', None)
+
+    def test_runtime_base_refuses_stale_keys_and_pool_routes(self):
+        q = self.plugin.quotum
+        self.sponsored()
+        for key in (SEAT_KEY, PAYG_KEY, 'unknown-key'):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'does not match'):
+                q.runtime_base_url(api_key=key, default=self.plugin.VENICE_BASE, env_url='')
+        os.environ.pop('QUOTUM_SPONSORED_KEY')
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            q.runtime_base_url(api_key=KEY, default=self.plugin.payg.SPONSORED_BASE, env_url='')
+        with self.assertRaisesRegex(ValueError, 'pooled credentials'):
+            q.prepare_pool_entry(types.SimpleNamespace(base_url=self.plugin.payg.SPONSORED_BASE), SEAT_KEY)
+        self.assertEqual(q.seed_pool_credentials(suppressed_sources=frozenset(), explicitly_configured=True), [])
+        with patch('agent.secret_scope.get_secret', return_value=None):
+            self.assertEqual(q.resolve_api_key_secret(), ('', 'QUOTUM_SEAT_KEY'))
+
+    def test_cached_clients_refuse_mode_changes_and_wrong_mode_paths(self):
+        for initial in ('seat', 'sponsored', 'payg'):
+            for target in ('seat', 'sponsored', 'payg'):
+                if initial == target:
+                    continue
+                with self.subTest(initial=initial, target=target):
+                    os.environ['QUOTUM_PAYG_KEY'] = PAYG_KEY if initial == 'payg' else ''
+                    os.environ['QUOTUM_SPONSORED_KEY'] = KEY if initial == 'sponsored' else ''
+                    client = self.sdk_client(lambda req: self.fail('cached client leaked a request'))
+                    os.environ['QUOTUM_PAYG_KEY'] = PAYG_KEY if target == 'payg' else ''
+                    os.environ['QUOTUM_SPONSORED_KEY'] = KEY if target == 'sponsored' else ''
+                    with client.with_options(max_retries=0) as once, self.assertRaises(openai.APIConnectionError):
+                        once.chat.completions.create(model=MODEL, messages=[])
+        self.payg()
+        client = self.sdk_client(lambda req: self.fail('PAYG key sent to sponsored path'))
+        with self.assertRaises(openai.APIConnectionError):
+            client.post(self.plugin.payg.SPONSORED_BASE + '/chat/completions', cast_to=dict, body={})
+        os.environ.pop('QUOTUM_PAYG_KEY')
+        os.environ.pop('QUOTUM_SPONSORED_KEY', None)
+        client = self.sdk_client(lambda req: self.fail('tester key sent to Venice'))
+        with client.with_options(api_key=KEY, max_retries=0) as cloned, self.assertRaises(openai.APIConnectionError):
+            cloned.chat.completions.create(model=MODEL, messages=[])
+
+    def test_cached_tester_client_reads_current_profile_key_each_request(self):
+        self.sponsored()
+        seen = []
+        def handle(req):
+            seen.append(req.headers['authorization'])
+            return httpx.Response(200, json={'id': 'ok', 'choices': []})
+        client = self.sdk_client(handle)
+        client.chat.completions.create(model=MODEL, messages=[])
+        next_key = 'qt_' + 'b' * 64
+        os.environ['QUOTUM_SPONSORED_KEY'] = next_key
+        client.chat.completions.create(model=MODEL, messages=[])
+        self.assertEqual(seen, ['Bearer ' + KEY, 'Bearer ' + next_key])
+
+    def test_hermes_retains_retry_compression_and_connection_recovery(self):
+        self.sponsored()
+        for status, message in ((429, 'places taken'), (413, 'payload too large'), (None, 'connection timed out'),
+                                (400, 'maximum context length exceeded'), (500, 'server error')):
+            with self.subTest(status=status):
+                self.assertIsNone(self.plugin.classify_error(status_code=status, message=message))
+                error = httpx.ReadTimeout(message) if status is None else openai.APIStatusError(
+                    message, response=httpx.Response(status, request=httpx.Request('POST', self.plugin.payg.SPONSORED_BASE)), body={})
+                with patch.object(sys.modules['providers'], 'get_provider_profile', return_value=self.plugin.quotum, create=True):
+                    verdict = error_classifier.classify_api_error(error, provider='quotum', model=MODEL)
+                if status in (413, 400):
+                    self.assertTrue(verdict.should_compress)
+                else:
+                    self.assertTrue(verdict.retryable)
+        for status in (401, 402, 403, 503):
+            self.assertFalse(self.plugin.classify_error(status_code=status)['retryable'])
 
     def test_real_provider_catalog_splits_sponsored_as_api_key(self):
         source = Path(HERMES_SOURCE or '~/.hermes/hermes-agent').expanduser()
