@@ -71,12 +71,12 @@ function content(tree) {
   assert.ok(content(await empty.settle()).includes("No receipts yet."));
   console.log("PASS PAYG empty receipt state");
 
-  const testerData = { mode: "sponsored", balance: { availableUsd: 1.234567 }, expiry: "expires 06.12 00:35 UTC", dayLimitUsd: 2,
+  const testerData = { mode: "sponsored", balance: { availableUsd: 1.234567 }, expiry: "expires 06.12.2026 00:35 UTC", dayLimitUsd: 2,
     receipts: [{ id: "tester-call", model: "openai-gpt-oss-120b", status: "delivered", payment: "confirmed", amountUsd: .0012 }] };
   const tester = await mount([testerData, { ...testerData, balance: { availableUsd: .75 }, receipts: [] }]);
   tree = await tester.settle();
   text = content(tree);
-  for (const expected of ["quotum tester", "$1.23", "expires 06.12 00:35 UTC", "Day limit", "$2.00", "tester-call", "confirmed", "$0.001200"]) assert.ok(text.includes(expected), expected);
+  for (const expected of ["quotum tester", "$1.23", "expires 06.12.2026 00:35 UTC", "Day limit", "$2.00", "tester-call", "confirmed", "$0.001200"]) assert.ok(text.includes(expected), expected);
   assert.ok(!text.includes("Burn share"));
   assert.ok(!text.includes("Prepaid project"));
   assert.ok(nodes(tree).some(n => n.type === "a" && n.props.href === "https://quotum.org/try"));

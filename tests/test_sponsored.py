@@ -202,7 +202,7 @@ class SponsoredTests(Base):
         self.assertEqual(snapshot.source, 'quotum_sponsored')
         text = ' '.join(snapshot.details)
         self.assertIn('$1.23 USDG', text)
-        self.assertIn('expires 06.12 00:35 UTC', text)
+        self.assertIn('expires 06.12.2026 00:35 UTC', text)
         self.assertIn('day limit $2.00', text)
         self.assertNotIn('tester-call', str(snapshot))
         self.assertNotIn('receipts', snapshot.raw)
@@ -349,6 +349,23 @@ class SponsoredTests(Base):
                     self.assertTrue(verdict.retryable)
         for status in (401, 402, 403, 503):
             self.assertFalse(self.plugin.classify_error(status_code=status)['retryable'])
+
+    def test_receipts_without_operation_ids_have_stable_unique_keys(self):
+        self.sponsored()
+        account = {**ACCOUNT, 'receipts': [
+            {'at': 1796517300000, 'fulfillment': 'pending'},
+            {'at': 1796517300000, 'operationId': '', 'fulfillment': 'delivered'},
+            {'fulfillment': 'delivered'},
+            ACCOUNT['receipts'][0],
+        ]}
+        first = self.plugin.payg.sponsored_presentation(account)['receipts']
+        second = self.plugin.payg.sponsored_presentation(account)['receipts']
+        ids = [r['id'] for r in first]
+        self.assertEqual(ids, [r['id'] for r in second])
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertTrue(all(ids))
+        self.assertIn('1796517300000', ids[0])
+        self.assertEqual(ids[-1], 'tester-call')
 
     def test_real_provider_catalog_splits_sponsored_as_api_key(self):
         source = Path(HERMES_SOURCE or '~/.hermes/hermes-agent').expanduser()

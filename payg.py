@@ -394,16 +394,17 @@ def sponsored_presentation(account: Any) -> dict:
     expires = account.get("expires")
     expiry = None
     if type(expires) is int and 0 <= expires <= 253402300799999:
-        expiry = datetime.fromtimestamp(expires / 1000, timezone.utc).strftime("expires %d.%m %H:%M UTC")
+        expiry = datetime.fromtimestamp(expires / 1000, timezone.utc).strftime("expires %d.%m.%Y %H:%M UTC")
     limits = account.get("limits")
     day = usd_micro(limits.get("dayMicro")) if isinstance(limits, dict) else None
     rows = account.get("receipts")
     receipts = []
-    for r in rows[:50] if isinstance(rows, list) else []:
+    for index, r in enumerate(rows[:50] if isinstance(rows, list) else []):
         if not isinstance(r, dict):
             continue
         hold = r.get("hold") if isinstance(r.get("hold"), dict) else {}
-        receipts.append({"id": _text(r.get("operationId")), "model": model_id(hold.get("model")),
+        receipts.append({"id": _text(r.get("operationId")) or f"tester-receipt-{_count(r.get('at'))}-{index}",
+                         "model": model_id(hold.get("model")),
                          "status": _text(r.get("fulfillment")), "payment": _text(r.get("payment")),
                          "amountUsd": usd_micro(r.get("amount"))})
     return {"mode": "sponsored", "balance": {"availableUsd": usd_micro(account.get("balanceMicro"))},
