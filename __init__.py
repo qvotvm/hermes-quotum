@@ -478,7 +478,7 @@ def _payg_client(client_kwargs: dict[str, Any], *, sponsored: bool = False) -> A
                     body = json.loads(response.read())
                 except Exception:
                     body = None
-                error = (payg.sponsored_error(response.status_code, body) if sponsored else
+                error = (payg.sponsored_error(response.status_code, payg.redact_keys(body, payg.credentials(actual_key, key))) if sponsored else
                          {"code": payg.public_error_code(response.status_code, body), "message": payg.error_message(response.status_code, body)})
                 headers = _error_headers(response.headers, terminal=True)
                 payg.close_quietly(response)

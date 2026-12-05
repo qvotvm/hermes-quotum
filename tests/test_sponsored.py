@@ -243,6 +243,15 @@ class SponsoredTests(Base):
         self.assertNotIn(SEAT_KEY, str(error))
         self.assertNotIn('\n', error['message'])
 
+    def test_error_redacts_pinned_key_after_profile_switch(self):
+        self.sponsored()
+        client = self.sdk_client(lambda req: httpx.Response(503, json={
+            'error': {'code': 'sponsored_disabled', 'message': KEY}}))
+        os.environ.pop('QUOTUM_SPONSORED_KEY')
+        with self.assertRaises(openai.APIStatusError) as caught:
+            client.chat.completions.create(model=MODEL, messages=[])
+        self.assertNotIn(KEY, str(caught.exception))
+
     def test_real_provider_catalog_splits_sponsored_as_api_key(self):
         source = Path(HERMES_SOURCE or '~/.hermes/hermes-agent').expanduser()
         catalog = load('quotum_provider_catalog_test', source / 'hermes_cli/provider_catalog.py')
