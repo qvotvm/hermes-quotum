@@ -48,3 +48,6 @@
 .qs-receipts th,.qs-receipts td{text-align:left;padding:.65rem;border-bottom:1px solid var(--color-border);overflow-wrap:anywhere}
 .qs-receipts caption{text-align:left;caption-side:bottom;padding:.75rem 0}
 .qs-refresh{margin-top:1rem}
+
+/* Preserve readable tester receipt columns inside the existing scroll container. */
+.qs-tester .qs-receipts table{min-width:620px}

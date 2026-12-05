@@ -78,27 +78,27 @@
   const usd = (n) => typeof n === "number" && Number.isFinite(n) ? "$" + n.toFixed(6) : "Pending";
 
   function PaygPage(props) {
-    const d = props.data, balance = d.balance;
-    return h("div", { className: "qs" },
-      h("div", { className: "qs-head" }, h("h1", null, "Pay as you go"),
-        h("p", { className: "qs-note" }, "Prepaid project keys. Project ", d.project, ". ",
-          h("a", { href: "https://quotum.org/payg", target: "_blank", rel: "noopener" }, "Manage project")),
+    const d = props.data, balance = d.balance, tester = d.mode === "sponsored";
+    return h("div", { className: tester ? "qs qs-tester" : "qs" },
+      h("div", { className: "qs-head" }, h("h1", null, tester ? "quotum tester" : "Pay as you go"),
+        h("p", { className: "qs-note" }, tester ? (d.expiry || "Expiry unavailable") + ". " : "Prepaid project keys. Project " + d.project + ". ",
+          h("a", { href: tester ? "https://quotum.org/try" : "https://quotum.org/payg", target: "_blank", rel: "noopener" }, tester ? "Tester access" : "Manage project")),
         h("button", { type: "button", className: "qs-refresh", onClick: props.refresh, disabled: props.loading }, props.loading ? "Refreshing…" : "Refresh balance and receipts")),
       d.notice ? h("p", { className: "qs-note", role: "status" }, d.notice) : null,
       d.frozen ? h("p", { className: "qs-note", role: "status" }, "Project balance is frozen. Contact the operator at quotum.org/payg.") : null,
       h("section", { className: "qs-fam" }, h("h2", null, "Balance"),
-        h("dl", { className: "qs-balance" }, [["Available balance", balance.availableUsd], ["Total balance", balance.totalUsd],
-          ["Held for requests", balance.heldUsd], ["Refund pending", balance.refundPendingUsd], ["Spent", balance.spentUsd]].map(function (item) {
-            return h("div", { key: item[0] }, h("dt", null, item[0]), h("dd", null, usd(item[1])));
+        h("dl", { className: "qs-balance" }, (tester ? [["Available balance (USDG)", balance.availableUsd], ["Day limit", d.dayLimitUsd]] : [["Available balance", balance.availableUsd], ["Total balance", balance.totalUsd],
+          ["Held for requests", balance.heldUsd], ["Refund pending", balance.refundPendingUsd], ["Spent", balance.spentUsd]]).map(function (item) {
+            return h("div", { key: item[0] }, h("dt", null, item[0]), h("dd", null, tester && typeof item[1] === "number" ? "$" + item[1].toFixed(2) : usd(item[1])));
           }))),
       h("section", { className: "qs-fam" }, h("h2", null, "Recent receipts"),
         d.receipts.length ? h("div", { className: "qs-receipts" }, h("table", null,
-          h("caption", { className: "qs-note" }, "Latest 100 requests. Burn share is an operator-reported contribution to settled net margin."),
-          h("thead", null, h("tr", null, ["Receipt", "Model", "Status", "Final price", "Refund", "Burn share", "Tokens in / out"].map(function (label) { return h("th", { key: label, scope: "col" }, label); }))),
+          h("caption", { className: "qs-note" }, tester ? "Latest 50 tester requests. Amounts in USDG." : "Latest 100 requests. Burn share is an operator-reported contribution to settled net margin."),
+          h("thead", null, h("tr", null, (tester ? ["Receipt", "Model", "Status", "Payment", "Amount"] : ["Receipt", "Model", "Status", "Final price", "Refund", "Burn share", "Tokens in / out"]).map(function (label) { return h("th", { key: label, scope: "col" }, label); }))),
           h("tbody", null, d.receipts.map(function (r) { return h("tr", { key: r.id },
-            h("td", null, r.id), h("td", null, r.model), h("td", null, r.status), h("td", null, usd(r.chargeUsd)),
-            h("td", null, usd(r.refundUsd)), h("td", null, usd(r.burnShareUsd)),
-            h("td", null, (r.tokensIn == null ? "Unknown" : r.tokensIn) + " / " + (r.tokensOut == null ? "Unknown" : r.tokensOut))); }))))
+            h("td", null, r.id), h("td", null, r.model), h("td", null, r.status), tester ? [h("td", { key: "payment" }, r.payment), h("td", { key: "amount" }, usd(r.amountUsd))] : [h("td", { key: "charge" }, usd(r.chargeUsd)),
+            h("td", { key: "refund" }, usd(r.refundUsd)), h("td", { key: "burn" }, usd(r.burnShareUsd)),
+            h("td", { key: "tokens" }, (r.tokensIn == null ? "Unknown" : r.tokensIn) + " / " + (r.tokensOut == null ? "Unknown" : r.tokensOut))]); }))))
           : h("p", { className: "qs-note" }, "No receipts yet.")),
       h("p", { className: "qs-note" }, "This is a community plugin, not affiliated with Nous Research."));
   }
@@ -119,7 +119,7 @@
     const reload = function () { setRefresh(function (n) { return n + 1; }); };
     if (err) return h("div", { className: "qs" }, h("h1", null, "quotum"), h("p", { className: "qs-note", role: "alert" }, err), h("button", { type: "button", onClick: reload, disabled: loading }, "Retry"));
     if (!d) return h("div", { className: "qs" }, h("h1", null, "Seals"), h("p", { className: "qs-note" }, "Reading the record…"));
-    if (d.mode === "payg") return h(PaygPage, { data: d, refresh: reload, loading: loading });
+    if (d.mode === "payg" || d.mode === "sponsored") return h(PaygPage, { data: d, refresh: reload, loading: loading });
     const rec = d.record, cat = d.catalog || [];
     const head = h("div", { className: "qs-head" },
       h("h1", null, d.seat ? `Seat ${d.seat}` : "Seals"),
