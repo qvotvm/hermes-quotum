@@ -1,6 +1,6 @@
 # quotum for Hermes Agent
 
-A model provider for [Hermes Agent](https://github.com/NousResearch/hermes-agent) with a default seat mode and an optional prepaid Pay as you go (PAYG) mode. A seat is a Venice API key with a daily dollar cap. In seat mode, Hermes uses the key for private and anonymized Venice models, and `/usage` shows what the seat has spent this session, what is left and when the 20:00 UTC bell resets it.
+A model provider for [Hermes Agent](https://github.com/NousResearch/hermes-agent) with seat, prepaid Pay as you go (PAYG) and sponsored tester modes. A seat is a Venice API key with a daily dollar cap. In seat mode, Hermes uses the key for private and anonymized Venice models, and `/usage` shows what the seat has spent this session, what is left and when the 20:00 UTC bell resets it.
 
 This is a community plugin, not affiliated with Nous Research.
 
@@ -42,11 +42,25 @@ Prepaid project-key intake is open in the 6 November capture. Enroll with an inv
 QUOTUM_PAYG_KEY=...
 ```
 
-The PAYG key takes precedence when both keys are set. Run `hermes --provider quotum -m openai-gpt-oss-120b`, choosing a text model allowed by your project key from the [PAYG catalog](https://quotum.org/api/payg/v1/models). Remove `QUOTUM_PAYG_KEY` to return to seat mode. Restart Hermes and the gateway after changing modes.
+The PAYG key takes precedence over sponsored and seat keys. Run `hermes --provider quotum -m openai-gpt-oss-120b`, choosing a text model allowed by your project key from the [PAYG catalog](https://quotum.org/api/payg/v1/models). Remove `QUOTUM_PAYG_KEY` to return to seat mode. Restart Hermes and the gateway after changing modes.
 
 PAYG chat goes to `https://quotum.org/api/payg/v1/chat/completions` with your project bearer. `/usage` shows available balance, holds and spending; the dashboard's **Seals** tab shows balance and the latest 100 project receipts, including final price, refunds and the reported burn share of settled net margin. Use **Refresh balance and receipts** to update them. Pending prices stay pending. PAYG balance does not reset at the seat bell. Text chat defaults to the captured catalog's output limit of 2048 tokens and project/model limits; larger explicit output limits are rejected by the gateway. `QUOTUM_X_SEARCH` applies only to seat mode.
 
 Manage wallet enrollment, funding and withdrawals on `/payg`. SDK retries are disabled for PAYG, and each chat request carries an idempotency key.
+
+## sponsored testers
+
+get a tester key at [quotum.org/try](https://quotum.org/try). paste it as `QUOTUM_SPONSORED_KEY` in `~/.hermes/.env` (or Hermes desktop Settings → Keys → quotum), then run:
+
+```
+hermes --provider quotum -m openai-gpt-oss-120b
+```
+
+choose a model from the authenticated `/api/payg/v1/sponsored/models` list. key precedence is PAYG > sponsored > seat. remove the higher-priority key to change modes, then restart Hermes and the gateway.
+
+chat, models and account reads use `https://quotum.org/api/payg/v1/sponsored` with the tester bearer. quotum processes prompts and replies. `/usage` shows the on-chain USDG balance, expiry in UTC and daily limit. Seals shows the same balance and expiry plus the latest 50 tester receipts. the daily limit resets next UTC day. `QUOTUM_X_SEARCH` and `QUOTUM_PREFLIGHT` stay seat-only; sponsored keeps the requested model without seat health routing.
+
+tester calls have no SDK retries. invalid keys may also mean the tester window ended; get a new key at `/try`. a daily-limit error asks you to wait for the next UTC day. a model error points to the tester list. other errors preserve the server message and its `/try#help-<code>` help link, including errors received after streaming begins. the plugin never substitutes another key and disables Hermes credential-rotation and provider-fallback hints. current Hermes honors these hints; older hosts may not enforce them.
 
 ## What goes where
 
@@ -83,7 +97,7 @@ are cached in memory for 120 seconds per selected identity; errors are retried o
 
 ## Models
 
-The list is the seat's catalog: private models and anonymized models, as Venice marks them. With a PAYG key set, it comes from the separate PAYG text-chat catalog. Model access and availability are enforced by the gateway and your project key.
+The list is the seat's catalog: private models and anonymized models, as Venice marks them. With a PAYG key set, it comes from the separate PAYG text-chat catalog. Sponsored mode uses its authenticated tester catalog. Model access and availability are enforced by the gateway and your project key.
 
 - **Private:** Venice keeps no prompt or reply.
 - **Anonymized:** these are third-party models (for example Claude, GPT or Gemini). The provider behind the model sees the prompt but not who sent it.
@@ -139,9 +153,9 @@ In seat mode:
 - **402:** the key's cap is spent. The error gives the next 20:00 UTC bell's date and time, from the cached meter when available, otherwise computed in UTC. The verdict is non-retryable with credential rotation and fallback hints off. The OpenAI client refuses SDK retries of this response.
 - **401:** the key was rotated or ended, or its seat was freed. The error links to [quotum.org/seat](https://quotum.org/seat) to get the key again, with the same terminal hints and SDK retry refusal.
 
-Other seat errors return a fixed message with the HTTP status. Redirects, HTTP and stream error bodies, and diagnostic response headers are sanitized before the SDK handles them. Transport and body-read failures use fixed diagnostic text. A request-local trace keeps HTTP trace event names while removing raw headers and exception details; caller-supplied trace callbacks are replaced. Successful chat responses use an explicit field schema for messages, tool calls, token usage and the supported `quotum_billing` receipt fields. Unknown extensions and SSE control fields are discarded. Malformed responses use a local error envelope. Streaming text and tool arguments hold only a possible credential prefix until the next fragment resolves it. Usage and dashboard responses use typed field allowlists; model labels accept bounded identifiers without control characters. The actual request key and both keys from the active profile are redacted before output. Decoder and close failures use local diagnostics while preserving known HTTP statuses. On the inspected Hermes build, its credential pool and configured fallback chain can run before the terminal retry check, independently of those hints. Another configured key or provider may still be tried. An ordinary single-key run stops on the first 402. The plugin does not install a timer, block a later user request, or change Hermes's pool cooldown to the bell. Older builds without the provider classification hook cannot guarantee the Hermes-level stop.
+Other seat errors return a fixed message with the HTTP status. Redirects, HTTP and stream error bodies, and diagnostic response headers are sanitized before the SDK handles them. Transport and body-read failures use fixed diagnostic text. A request-local trace keeps HTTP trace event names while removing raw headers and exception details; caller-supplied trace callbacks are replaced. Successful chat responses use an explicit field schema for messages, tool calls, token usage and the supported `quotum_billing` receipt fields. Unknown extensions and SSE control fields are discarded. Malformed responses use a local error envelope. Streaming text and tool arguments hold only a possible credential prefix until the next fragment resolves it. Usage and dashboard responses use typed field allowlists; model labels accept bounded identifiers without control characters. The actual request key and all three keys from the active profile are redacted before output. Decoder and close failures use local diagnostics while preserving known HTTP statuses. Current Hermes respects the profile hook’s explicit credential-rotation and fallback opt-outs. Older hosts may run a credential pool or configured fallback before terminal checks. An ordinary single-key run stops on the first 402. The plugin does not install a timer, block a later user request, or change Hermes's pool cooldown to the bell. Older builds without the provider classification hook cannot guarantee the Hermes-level stop.
 
-Both modes supply their own clients through `create_client` and require `plugins.isolation: in_process` (the default). Host isolation is unsupported.
+All three modes supply their own clients through `create_client` and require `plugins.isolation: in_process` (the default). Host isolation is unsupported.
 
 ## About quotum
 
