@@ -647,6 +647,12 @@ def classify_error(error: Any = None, *, status_code: int | None = None, error_c
     if error_code == OUTPUT_BUDGET_CODE or payg.error_code(body) == OUTPUT_BUDGET_CODE:
         return {"reason": "format_error", "retryable": False, "should_compress": False,
                 "should_rotate_credential": False, "should_fallback": False}
+    if (status_code == 400 and payg.mode() in {"payg", "sponsored"}
+            and (error_code in ("input-limit", "context_length_exceeded")
+                 or payg.error_code(body) in {"input-limit", "context_length_exceeded"})):
+        return {"reason": "context_overflow", "retryable": True, "should_compress": True,
+                "should_rotate_credential": False, "should_fallback": False,
+                "error_context": {"message": payg.input_limit_message(body)}}
     if payg.mode() == "sponsored":
         if status_code not in (401, 402, 403, 503):
             return None

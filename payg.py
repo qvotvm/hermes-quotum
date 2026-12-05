@@ -27,6 +27,8 @@ def error_code(body: Any) -> str:
 def error_message(status: int, body: Any = None) -> str:
     """One readable line and one action; never echo upstream bodies or credentials."""
     code = error_code(body)
+    if status == 400 and code in {"input-limit", "context_length_exceeded"}:
+        return input_limit_message(body)
     if status == 403:
         if code in {"key-model-scope", "project-model-not-allowed", "model-key-policy", "key-scope"}:
             return "payg access denied for this model or operation. choose a model allowed by your project key at https://quotum.org/payg."
@@ -107,8 +109,24 @@ def _count(value: Any) -> int | None:
     return value if type(value) is int and 0 <= value <= 2 ** 53 - 1 else None
 
 
+def input_limit_message(body: Any = None) -> str:
+    """Only validated byte counts may enter the compression guidance."""
+    error = body.get("error", body) if isinstance(body, dict) else {}
+    error = error if isinstance(error, dict) else {}
+    size, cap = _count(error.get("inputBytes")), _count(error.get("capBytes"))
+    counts = f": {size} bytes, cap {cap}" if size is not None and cap is not None else ""
+    message = (f"request is too long for this project{counts}. hermes will compress the chat; "
+               "if it keeps happening start a new chat or turn off unused tools.")
+    # Hermes parses this wording from the SDK exception before compression.
+    if counts and 1024 <= cap // 4 <= 10_000_000:
+        message += f" maximum context length is {cap // 4} tokens."
+    return message
+
+
 def public_error_code(status: int, body: Any) -> str:
     """Use fixed codes rather than reflecting untrusted upstream text."""
+    if status == 400 and error_code(body) == "input-limit":
+        return "context_length_exceeded"
     if status == 403 and error_code(body) in {"key-model-scope", "project-model-not-allowed", "model-key-policy", "key-scope"}:
         return error_code(body)
     if status == 402:
@@ -383,6 +401,8 @@ def mode() -> str:
 
 def sponsored_error(status: int | None, body: Any = None) -> dict:
     body = redact_keys(body, credentials())
+    if status == 400 and error_code(body) == "input-limit":
+        return {"code": "context_length_exceeded", "message": input_limit_message(body)}
     error = body.get("error", body) if isinstance(body, dict) else {}
     code = error_code(body)
     code = code if re.fullmatch(r"[a-z][a-z0-9_-]{0,80}", code) else "request_invalid"
