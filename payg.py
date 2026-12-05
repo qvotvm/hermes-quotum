@@ -143,9 +143,29 @@ def secret(name: str, *, strip: bool = True) -> str | None:
     return value.strip() if strip else value
 
 
+def payg_project_key() -> str:
+    """The desktop's primary field may contain a tester key instead."""
+    key = secret(KEY_ENV)
+    return "" if key.startswith("qt_") else key
+
+
+def sponsored_secret() -> tuple[str, str]:
+    """Return the tester bearer and its actual profile variable for Hermes."""
+    key = secret(SPONSORED_KEY_ENV)
+    if key:
+        return key, SPONSORED_KEY_ENV
+    key = secret(KEY_ENV)
+    return (key, KEY_ENV) if key.startswith("qt_") else ("", SPONSORED_KEY_ENV)
+
+
+def sponsored_key() -> str:
+    return sponsored_secret()[0]
+
+
 # Public output schemas are deliberately separate from credential redaction.
 # Unknown fields, including nested diagnostics, never become SDK/browser data.
 def credentials(*extra: str) -> tuple[str, ...]:
+    # Include raw fields too: a shadowed tester alias must still be redacted.
     return tuple(sorted({key for key in (*extra, secret(KEY_ENV), secret(SPONSORED_KEY_ENV), secret("QUOTUM_SEAT_KEY")) if key}, key=len, reverse=True))
 
 
@@ -358,7 +378,7 @@ class DeltaRedactor:
 
 def mode() -> str:
     """Choose only from the active profile, without credential fallback."""
-    return "payg" if secret(KEY_ENV) else "sponsored" if secret(SPONSORED_KEY_ENV) else "seat"
+    return "payg" if payg_project_key() else "sponsored" if sponsored_key() else "seat"
 
 
 def sponsored_error(status: int | None, body: Any = None) -> dict:

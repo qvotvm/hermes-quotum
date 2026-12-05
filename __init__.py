@@ -79,7 +79,7 @@ def meter_handle(key: str) -> str | None:
 
 
 def payg_key() -> str:
-    return payg.secret(PAYG_KEY_ENV)
+    return payg.payg_project_key()
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -398,7 +398,7 @@ def _quotum_client(client_kwargs: dict[str, Any]) -> Any:
                 raise ValueError("quotum inference requires https://api.venice.ai")
             auth = request.headers.get("authorization", "")
             key = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-            if key.startswith("qt_") or (key and key in (payg_key(), payg.secret(payg.SPONSORED_KEY_ENV))):
+            if key.startswith("qt_") or (key and key in (payg_key(), payg.sponsored_key())):
                 raise ValueError("quotum seat inference refuses a project or tester key")
             decision = None
             if request.method == "POST" and request.url.path.endswith("/chat/completions"):
@@ -447,7 +447,7 @@ def _payg_client(client_kwargs: dict[str, Any], *, sponsored: bool = False) -> A
     import openai
     import uuid
 
-    key = payg.secret(payg.SPONSORED_KEY_ENV) if sponsored else payg_key()
+    key = payg.sponsored_key() if sponsored else payg_key()
     base = payg.SPONSORED_BASE if sponsored else PAYG_BASE
 
     class PaygTransport(httpx.BaseTransport):
@@ -458,7 +458,7 @@ def _payg_client(client_kwargs: dict[str, Any], *, sponsored: bool = False) -> A
             if request.url.scheme != "https" or request.url.host != "quotum.org" or request.url.port not in (None, 443) or not request.url.path.startswith("/api/payg/v1/"):
                 raise ValueError("quotum payg inference requires https://quotum.org/api/payg/v1")
             expected_mode = "sponsored" if sponsored else "payg"
-            current_key = payg.secret(payg.SPONSORED_KEY_ENV) if sponsored else payg_key()
+            current_key = payg.sponsored_key() if sponsored else payg_key()
             if payg.mode() != expected_mode or not current_key:
                 raise ValueError("quotum mode changed or key removed; recreate the client or restart Hermes and the gateway")
             if not sponsored and request.url.path.startswith("/api/payg/v1/sponsored"):
@@ -672,14 +672,15 @@ class QuotumProfile(ProviderProfile):
     def resolve_api_key_secret(self) -> tuple[str, str]:
         # Returning a tuple, even when empty, bypasses Hermes's env/pool fallback.
         mode = payg.mode()
-        source = {"payg": PAYG_KEY_ENV, "sponsored": payg.SPONSORED_KEY_ENV, "seat": API_KEY_ENV}[mode]
-        return payg.secret(source), source
+        if mode == "sponsored":
+            return payg.sponsored_secret()
+        return (payg_key(), PAYG_KEY_ENV) if mode == "payg" else (payg.secret(API_KEY_ENV), API_KEY_ENV)
 
     def runtime_base_url(self, *, api_key: str, default: str, env_url: str) -> str:
-        key, source = self.resolve_api_key_secret()
+        key, _ = self.resolve_api_key_secret()
         if api_key != key:
             raise ValueError("quotum credential does not match the active mode; resolve credentials again")
-        return {PAYG_KEY_ENV: PAYG_BASE, payg.SPONSORED_KEY_ENV: payg.SPONSORED_BASE, API_KEY_ENV: VENICE_BASE}[source]
+        return {"payg": PAYG_BASE, "sponsored": payg.SPONSORED_BASE, "seat": VENICE_BASE}[payg.mode()]
 
     def prepare_pool_entry(self, entry: Any, api_key: str) -> str:
         key, _ = self.resolve_api_key_secret()
@@ -698,7 +699,7 @@ class QuotumProfile(ProviderProfile):
     def fetch_models(self, *, api_key: str | None = None, base_url: str | None = None, timeout: float = TIMEOUT) -> list[str] | None:
         if payg.mode() == "sponsored":
             try:
-                rows = _get_json(payg.SPONSORED_BASE + "/models", timeout=timeout, bearer=payg.secret(payg.SPONSORED_KEY_ENV)).get("data")
+                rows = _get_json(payg.SPONSORED_BASE + "/models", timeout=timeout, bearer=payg.sponsored_key()).get("data")
                 return [r["id"] for r in rows if isinstance(r, dict) and payg.model_id(r.get("id"), payg.credentials(api_key or ""))] if isinstance(rows, list) else None
             except Exception:
                 logger.debug("quotum: tester catalog unavailable")
@@ -774,7 +775,7 @@ class QuotumProfile(ProviderProfile):
         from agent.account_usage import AccountUsageSnapshot, AccountUsageWindow
 
         try:
-            view = payg.sponsored_presentation(_get_json(payg.SPONSORED_BASE + "/account", bearer=payg.secret(payg.SPONSORED_KEY_ENV)))
+            view = payg.sponsored_presentation(_get_json(payg.SPONSORED_BASE + "/account", bearer=payg.sponsored_key()))
         except urllib.error.HTTPError as exc:
             try:
                 body = json.loads(exc.read())
@@ -845,7 +846,7 @@ except payg.SecretScopeUnavailable:
 quotum = QuotumProfile(**_supported_kwargs(QuotumProfile, dict(
     name=PROVIDER_ID,
     display_name={"payg": "quotum pay as you go", "sponsored": "quotum tester", "seat": "quotum seat"}[_INITIAL_MODE],
-    description="A quotum seat, prepaid pay as you go project or sponsored tester",
+    description="A quotum seat, prepaid pay as you go project or sponsored tester. A tester key (qt_…) goes in the same field.",
     signup_url="https://quotum.org/" + {"payg": "payg", "sponsored": "try", "seat": "seat"}[_INITIAL_MODE],
     env_vars=(PAYG_KEY_ENV, payg.SPONSORED_KEY_ENV, API_KEY_ENV),
     base_url={"payg": PAYG_BASE, "sponsored": payg.SPONSORED_BASE, "seat": VENICE_BASE}[_INITIAL_MODE],

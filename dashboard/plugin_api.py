@@ -97,10 +97,10 @@ def _safe_error(path: str, status: int, body: Any) -> Dict[str, Any]:
 def record() -> Dict[str, Any]:
     """Cache successful records per identity; never retain the seat key in the cache."""
     try:
-        if _env("QUOTUM_PAYG_KEY"):
+        if payg_helpers.payg_project_key():
             return payg_account()
-        if _env("QUOTUM_SPONSORED_KEY"):
-            key = _env("QUOTUM_SPONSORED_KEY")
+        if payg_helpers.sponsored_key():
+            key = payg_helpers.sponsored_key()
             result = payg_helpers.redact_keys(_get("/api/payg/v1/sponsored/account", bearer=key), payg_helpers.credentials(key))
             if result.get("error"):
                 return {"mode": "sponsored", "error": result["error"]}
@@ -136,7 +136,7 @@ def account() -> Dict[str, Any]:
 @router.get("/payg")
 def payg_account() -> Dict[str, Any]:
     try:
-        key = _env("QUOTUM_PAYG_KEY")
+        key = payg_helpers.payg_project_key()
     except payg_helpers.SecretScopeUnavailable:
         return {"mode": "payg", "error": payg_helpers.SECRET_SCOPE_MESSAGE}
     if not key:

@@ -42,6 +42,52 @@ class SponsoredTests(Base):
     def sponsored(self):
         os.environ['QUOTUM_SPONSORED_KEY'] = KEY
 
+    def test_primary_tester_field_models_usage_and_dashboard(self):
+        os.environ['QUOTUM_PAYG_KEY'] = KEY
+        base = self.plugin.payg.SPONSORED_BASE
+        self.json_routes({base + '/models': {'data': [{'id': MODEL}]}, base + '/account': ACCOUNT})
+        self.assertEqual(self.plugin.quotum.fetch_models(), [MODEL])
+        self.assertEqual(self.plugin.quotum.fetch_account_usage().source, 'quotum_sponsored')
+        self.assertEqual(self.api.account()['mode'], 'sponsored')
+        self.assertEqual(self.api.record()['mode'], 'sponsored')
+        self.assertEqual(len(self.seen), 4)
+        self.assertTrue(all(r.full_url.startswith(base + '/') and
+                            r.get_header('Authorization') == 'Bearer ' + KEY for r in self.seen))
+        with patch.object(self.api, '_get') as fetch:
+            self.assertIn('error', self.api.payg_account())
+            fetch.assert_not_called()
+        self.assertIn(KEY, self.plugin.payg.credentials())
+
+    def test_primary_tester_field_chat_and_explicit_tester_precedence(self):
+        os.environ['QUOTUM_PAYG_KEY'] = KEY
+        seen = []
+        def handle(req):
+            seen.append((str(req.url), req.headers['authorization']))
+            return httpx.Response(200, json={'id': 'ok', 'choices': []})
+        client = self.sdk_client(handle)
+        client.chat.completions.create(model=MODEL, messages=[])
+        explicit = 'qt_' + 'b' * 64
+        os.environ['QUOTUM_SPONSORED_KEY'] = explicit
+        client.chat.completions.create(model=MODEL, messages=[])
+        self.assertEqual(seen, [(self.plugin.payg.SPONSORED_BASE + '/chat/completions', 'Bearer ' + key)
+                                for key in (KEY, explicit)])
+        self.assertEqual(self.plugin.payg_key(), '')
+        self.assertIn(KEY, self.plugin.payg.credentials())
+        self.assertIn(explicit, self.plugin.payg.credentials())
+        with self.assertRaises(openai.APIConnectionError):
+            client.post(self.plugin.PAYG_BASE + '/chat/completions', cast_to=dict, body={})
+        self.assertEqual(len(seen), 2)
+
+    def test_seat_guard_refuses_primary_field_tester_key_on_venice(self):
+        os.environ['QUOTUM_PAYG_KEY'] = 'qt_x'
+        # Exercise the seat guard itself in seat mode, with the former field value.
+        client = self.plugin._quotum_client({'api_key': 'qt_x', 'base_url': self.plugin.VENICE_BASE, 'max_retries': 0})
+        self.addCleanup(client.close)
+        os.environ.pop('QUOTUM_PAYG_KEY')
+        with self.assertRaises(openai.APIConnectionError) as caught:
+            client.chat.completions.create(model=MODEL, messages=[])
+        self.assertIn('seat inference refuses', str(caught.exception.__cause__))
+
     def test_all_seven_key_combinations_and_registration(self):
         names = ('QUOTUM_PAYG_KEY', 'QUOTUM_SPONSORED_KEY', 'QUOTUM_SEAT_KEY')
         for bits in itertools.product((False, True), repeat=3):
