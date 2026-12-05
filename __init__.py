@@ -57,6 +57,7 @@ PAYG_KEY_ENV = payg.KEY_ENV
 PAYG_BASE = payg.BASE
 X_SEARCH_ENV = "QUOTUM_X_SEARCH"
 VENICE_BASE = "https://api.venice.ai/api/v1"
+OFFICINA_BASE = "https://api.quotum.org/v1"
 SITE = "https://quotum.org"
 TIMEOUT = 8.0
 
@@ -403,17 +404,30 @@ def _quotum_client(client_kwargs: dict[str, Any]) -> Any:
                 raise ValueError("quotum seat inference refuses a project or tester key")
             decision = None
             if request.method == "POST" and request.url.path.endswith("/chat/completions"):
-                request, decision = _health_request(request, key)
+                content = request.read()
+                try:
+                    officina = str(json.loads(content).get("model", "")).startswith("officina-")
+                except (ValueError, AttributeError):
+                    officina = False
+                if officina:
+                    data = json.loads(content)
+                    data.pop("venice_parameters", None)
+                    headers = [(k, v) for k, v in request.headers.items() if k.lower() not in ("content-length", "host")]
+                    request = httpx.Request(request.method, OFFICINA_BASE + "/chat/completions", headers=headers,
+                                            content=json.dumps(data).encode(), extensions=request.extensions)
+                else:
+                    request, decision = _health_request(request, key)
                 content = request.read()
                 try:
                     model = json.loads(content).get("model")
                 except (ValueError, AttributeError):
                     model = None
                 try:
-                    preflight(key, model, _SESSION.get())
+                    if not officina:
+                        preflight(key, model, _SESSION.get())
                 except Exception:
                     logger.debug("quotum: preflight unavailable; request continues")
-                body = _without_web_search(content) if x_search_on() else None
+                body = _without_web_search(content) if not officina and x_search_on() else None
                 if body is not None:
                     headers = [(k, v) for k, v in request.headers.items() if k.lower() != "content-length"]
                     request = httpx.Request(request.method, request.url, headers=headers, content=body, extensions=request.extensions)
@@ -427,8 +441,16 @@ def _quotum_client(client_kwargs: dict[str, Any]) -> Any:
             if not 200 <= response.status_code < 300:
                 status = response.status_code
                 headers = _error_headers(response.headers, terminal=status in (401, 402))
+                quota_error = None
+                if status == 402 and request.url.host == "api.quotum.org":
+                    try:
+                        data = json.loads(response.read()).get("error", {})
+                        if data.get("code") == "seat-quota-exhausted":
+                            quota_error = f"quotum seat quota exhausted for {data.get('bucket', 'unknown')}. resets {data.get('reset', 'at 00:00Z')}."
+                    except (ValueError, AttributeError):
+                        pass
                 payg.close_quietly(response)
-                message = cap_spent_message(key) if status == 402 else AUTH_MESSAGE if status == 401 else (
+                message = quota_error or cap_spent_message(key) if status == 402 else AUTH_MESSAGE if status == 401 else (
                     f"quotum request failed (http {status}). check your request and https://quotum.org/seat."
                 )
                 kind = "quotum_cap_spent" if status == 402 else "quotum_key_ended" if status == 401 else "quotum_request_failed"
