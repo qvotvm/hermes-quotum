@@ -50,6 +50,8 @@ Manage wallet enrollment, funding and withdrawals on `/payg`. SDK retries are di
 
 ## sponsored testers
 
+A tester key (qt_…) goes in the same field.
+
 get a tester key at [quotum.org/try](https://quotum.org/try). paste it as `QUOTUM_SPONSORED_KEY` in `~/.hermes/.env` (or Hermes desktop Settings → Keys → quotum), then run:
 
 ```

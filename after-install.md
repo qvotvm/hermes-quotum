@@ -14,6 +14,8 @@ Get the key at <https://quotum.org/seat>. `/usage` shows the session's spend, wh
 
 ## Tester key
 
+A tester key (qt_…) goes in the same field.
+
 Paste the key from <https://quotum.org/try> as `QUOTUM_SPONSORED_KEY=...` in `~/.hermes/.env`, or in Hermes desktop Settings → Keys → quotum. Then run `hermes --provider quotum -m openai-gpt-oss-120b`. A PAYG key wins if both are set. Restart Hermes and the gateway after adding or removing it.
 
 ## Pay as you go (prepaid project keys)
