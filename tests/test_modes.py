@@ -103,7 +103,7 @@ class ModesTest(unittest.TestCase):
         q = self.plugin.quotum
         self.assertEqual(q.base_url, self.plugin.VENICE_BASE)
         self.assertEqual(q.display_name, "quotum seat")
-        self.assertEqual(q.env_vars, ("QUOTUM_PAYG_KEY", "QUOTUM_SEAT_KEY"))
+        self.assertEqual(q.env_vars, ("QUOTUM_PAYG_KEY", "QUOTUM_SPONSORED_KEY", "QUOTUM_SEAT_KEY"))
         q.create_client(api_key=SEAT_KEY).close()
         self.assertEqual(q.build_extra_body(), {"venice_parameters": {"include_venice_system_prompt": False}})
         self.assertIsNone(q.get_max_tokens("kimi-k3"))

@@ -1,9 +1,9 @@
 {
   "name": "quotum",
   "label": "Seals",
-  "description": "Your quotum seat's seals or prepaid Pay as you go (PAYG) balance and receipts.",
+  "description": "Your quotum seat seals, PAYG balance or tester balance, expiry and receipts.",
   "icon": "Award",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "tab": { "path": "/seals", "position": "after:analytics" },
   "entry": "dist/index.js",
   "css": "dist/style.css",

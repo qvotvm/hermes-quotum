@@ -213,7 +213,7 @@ class _OutputBudget:
         return None
 
 
-def _safe_stream(response: Any, *, payg_mode: bool, streaming: bool = False, keys: tuple[str, ...] = (), request: Any = None) -> Any:
+def _safe_stream(response: Any, *, sponsored_mode: bool = False, payg_mode: bool, streaming: bool = False, keys: tuple[str, ...] = (), request: Any = None) -> Any:
     """Only the declared chat schema reaches the SDK; failures use local text."""
     import httpx
 
@@ -222,6 +222,8 @@ def _safe_stream(response: Any, *, payg_mode: bool, streaming: bool = False, key
     headers = {"content-type": "text/event-stream" if streaming else "application/json"}
 
     def error_body() -> dict:
+        if sponsored_mode:
+            return {"error": payg.sponsored_error(None)}
         message = ("payg response failed. check your project and https://quotum.org/payg." if payg_mode else
                    "quotum response failed. check your request and https://quotum.org/seat.")
         return {"error": {"message": message}}
@@ -277,6 +279,9 @@ def _safe_stream(response: Any, *, payg_mode: bool, streaming: bool = False, key
             value = json.loads(text)
         except ValueError:
             value = None
+        if sponsored_mode and isinstance(value, dict) and isinstance(value.get("error"), dict):
+            redactor.pending.clear()
+            return encode({"error": payg.redact_keys(payg.sponsored_error(None, value), keys)})
         body = payg.chat(value, keys) if event in ("", "message") else None
         if body is None:
             redactor.pending.clear()
@@ -432,11 +437,14 @@ def _quotum_client(client_kwargs: dict[str, Any]) -> Any:
     return openai.OpenAI(http_client=openai.DefaultHttpxClient(transport=QuotumTransport(), trust_env=False, follow_redirects=False), **kwargs)
 
 
-def _payg_client(client_kwargs: dict[str, Any]) -> Any:
+def _payg_client(client_kwargs: dict[str, Any], *, sponsored: bool = False) -> Any:
     """PAYG always uses its project bearer, unique admission id and no SDK retries."""
     import httpx
     import openai
     import uuid
+
+    key = payg.secret(payg.SPONSORED_KEY_ENV) if sponsored else payg_key()
+    base = payg.SPONSORED_BASE if sponsored else PAYG_BASE
 
     class PaygTransport(httpx.BaseTransport):
         def __init__(self):
@@ -445,11 +453,17 @@ def _payg_client(client_kwargs: dict[str, Any]) -> Any:
         def handle_request(self, request: httpx.Request) -> httpx.Response:
             if request.url.scheme != "https" or request.url.host != "quotum.org" or request.url.port not in (None, 443) or not request.url.path.startswith("/api/payg/v1/"):
                 raise ValueError("quotum payg inference requires https://quotum.org/api/payg/v1")
+            if sponsored:
+                if request.url.query or request.url.path != "/api/payg/v1/sponsored/chat/completions":
+                    raise ValueError("quotum tester inference requires its chat path without a query")
+                # Pin the selected tester credential even if the SDK is cloned with another key.
+                request.headers["authorization"] = "Bearer " + key
             auth = request.headers.get("authorization", "")
-            key = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            actual_key = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
             decision = None
             if request.method == "POST" and request.url.path.endswith("/chat/completions"):
-                request, decision = _health_request(request, key)
+                if not sponsored:
+                    request, decision = _health_request(request, actual_key)
                 request.headers.setdefault("idempotency-key", str(uuid.uuid4()))
                 # Seat preflight is deliberately skipped: its meter and prices do not apply to PAYG.
             request.extensions["trace"] = _private_trace
@@ -464,20 +478,21 @@ def _payg_client(client_kwargs: dict[str, Any]) -> Any:
                     body = json.loads(response.read())
                 except Exception:
                     body = None
-                message = payg.error_message(response.status_code, body)
+                error = (payg.sponsored_error(response.status_code, body) if sponsored else
+                         {"code": payg.public_error_code(response.status_code, body), "message": payg.error_message(response.status_code, body)})
                 headers = _error_headers(response.headers, terminal=True)
                 payg.close_quietly(response)
                 headers["x-should-retry"] = "false"
                 return _health_response(httpx.Response(response.status_code, headers=headers,
-                                      json={"error": {"code": payg.public_error_code(response.status_code, body), "message": message}}, request=request), decision)
-            return _health_response(_safe_stream(response, payg_mode=True, streaming=_stream_requested(request), keys=payg.credentials(key), request=request), decision)
+                                      json={"error": error}, request=request), decision)
+            return _health_response(_safe_stream(response, sponsored_mode=sponsored, payg_mode=True, streaming=_stream_requested(request), keys=payg.credentials(actual_key, key), request=request), decision)
 
         def close(self):
             payg.close_quietly(self.transport)
 
     known = set(inspect.signature(openai.OpenAI.__init__).parameters) - {"self", "http_client"}
     kwargs = {k: v for k, v in client_kwargs.items() if k in known}
-    kwargs.update(api_key=payg_key(), base_url=PAYG_BASE, max_retries=0)
+    kwargs.update(api_key=key, base_url=base, max_retries=0)
     return openai.OpenAI(http_client=openai.DefaultHttpxClient(transport=PaygTransport(), follow_redirects=False, trust_env=False), **kwargs)
 
 
@@ -622,6 +637,10 @@ def classify_error(error: Any = None, *, status_code: int | None = None, error_c
     if error_code == OUTPUT_BUDGET_CODE or payg.error_code(body) == OUTPUT_BUDGET_CODE:
         return {"reason": "format_error", "retryable": False, "should_compress": False,
                 "should_rotate_credential": False, "should_fallback": False}
+    if payg.mode() == "sponsored":
+        return {"reason": "auth_permanent" if status_code == 401 else "billing" if status_code == 402 else "server_error" if status_code and status_code >= 500 else "format_error",
+                "retryable": False, "should_rotate_credential": False, "should_fallback": False,
+                "error_context": {"message": payg.sponsored_error(status_code, body or {"code": error_code, "message": message})["message"]}}
     if payg_key():
         if status_code in (401, 402, 403, 503):
             return {"reason": "auth_permanent" if status_code in (401, 403) else "billing" if status_code == 402 else "server_error",
@@ -639,6 +658,13 @@ class QuotumProfile(ProviderProfile):
     """A quotum seat's Venice key: the seat's catalog, its meter in /usage, no Venice system prompt."""
 
     def fetch_models(self, *, api_key: str | None = None, base_url: str | None = None, timeout: float = TIMEOUT) -> list[str] | None:
+        if payg.mode() == "sponsored":
+            try:
+                rows = _get_json(payg.SPONSORED_BASE + "/models", timeout=timeout, bearer=payg.secret(payg.SPONSORED_KEY_ENV)).get("data")
+                return [r["id"] for r in rows if isinstance(r, dict) and payg.model_id(r.get("id"), payg.credentials(api_key or ""))] if isinstance(rows, list) else None
+            except Exception:
+                logger.debug("quotum: tester catalog unavailable")
+                return None
         if payg_key():
             try:
                 rows = _get_json(f"{PAYG_BASE}/models", timeout=timeout).get("data") or []
@@ -654,7 +680,7 @@ class QuotumProfile(ProviderProfile):
 
     def build_extra_body(self, *, session_id: str | None = None, **context: Any) -> dict[str, Any]:
         _SESSION.set(session_id)
-        if payg_key():
+        if payg.mode() != "seat":
             return {}
         params: dict[str, Any] = {"include_venice_system_prompt": False}
         # QUOTUM_X_SEARCH=1: xAI's live web and X search, on the models that have it; Venice charges it per search
@@ -663,17 +689,21 @@ class QuotumProfile(ProviderProfile):
         return {"venice_parameters": params}
 
     def create_client(self, **client_kwargs: Any) -> Any | None:
-        if payg_key():
-            return _payg_client(client_kwargs)
+        if payg.mode() != "seat":
+            return _payg_client(client_kwargs, sponsored=payg.mode() == "sponsored")
         return _quotum_client(client_kwargs)
 
     def get_max_tokens(self, model: str | None) -> int | None:
+        if payg.mode() == "sponsored":
+            return None
         return payg.OUTPUT_LIMIT if payg_key() else super().get_max_tokens(model)
 
     def fetch_account_usage(self, *, base_url: str | None = None, api_key: str | None = None):
         from agent.account_usage import AccountUsageSnapshot, AccountUsageWindow
 
         now = datetime.now(timezone.utc)
+        if payg.mode() == "sponsored":
+            return self._fetch_sponsored_usage(now)
         if payg_key():
             return self._fetch_payg_usage(now)
         key = (api_key or payg.secret(API_KEY_ENV)).strip()
@@ -701,6 +731,32 @@ class QuotumProfile(ProviderProfile):
             windows=(AccountUsageWindow(label="this session", used_percent=used, reset_at=_iso(m.get("bellAt")), detail=f"{_usd(left)} left"),),
             details=tuple(details), raw=m,
         )
+
+    def _fetch_sponsored_usage(self, now: datetime):
+        from agent.account_usage import AccountUsageSnapshot, AccountUsageWindow
+
+        try:
+            view = payg.sponsored_presentation(_get_json(payg.SPONSORED_BASE + "/account", bearer=payg.secret(payg.SPONSORED_KEY_ENV)))
+        except urllib.error.HTTPError as exc:
+            try:
+                body = json.loads(exc.read())
+            except Exception:
+                body = None
+            finally:
+                payg.close_quietly(exc)
+            view = {"error": payg.sponsored_error(exc.code, body)["message"]}
+        except Exception:
+            view = {"error": "tester account did not answer. check https://quotum.org/try."}
+        if view.get("error"):
+            return AccountUsageSnapshot(provider=self.name, source="quotum_sponsored", fetched_at=now,
+                                        title="quotum tester", unavailable_reason=view["error"])
+        balance, day = view["balance"]["availableUsd"], view["dayLimitUsd"]
+        details = (f"balance {payg.tester_money(balance)} USDG", view["expiry"] or "expiry unavailable",
+                   f"day limit {payg.tester_money(day)}, resets next UTC day")
+        return AccountUsageSnapshot(provider=self.name, source="quotum_sponsored", fetched_at=now,
+                                    title="quotum tester", details=details,
+                                    raw={k: v for k, v in view.items() if k != "receipts"},
+                                    windows=(AccountUsageWindow(label="balance", detail=f"{payg.tester_money(balance)} USDG"),))
 
     def _fetch_payg_usage(self, now: datetime):
         from agent.account_usage import AccountUsageSnapshot, AccountUsageWindow
@@ -741,23 +797,23 @@ class QuotumProfile(ProviderProfile):
 
 
 try:
-    _INITIAL_PAYG = bool(payg_key())
+    _INITIAL_MODE = payg.mode()
 except payg.SecretScopeUnavailable:
     # Registration remains import-safe on old hosts. Credential-dependent hooks
     # resolve again and report the upgrade error before creating a client.
-    _INITIAL_PAYG = False
+    _INITIAL_MODE = "seat"
 
 
 quotum = QuotumProfile(**_supported_kwargs(QuotumProfile, dict(
     name=PROVIDER_ID,
-    display_name="quotum pay as you go" if _INITIAL_PAYG else "quotum seat",
-    description="A quotum seat or a prepaid pay as you go project",
-    signup_url="https://quotum.org/payg" if _INITIAL_PAYG else "https://quotum.org/seat",
-    env_vars=(PAYG_KEY_ENV, API_KEY_ENV),
-    base_url=PAYG_BASE if _INITIAL_PAYG else VENICE_BASE,
+    display_name={"payg": "quotum pay as you go", "sponsored": "quotum tester", "seat": "quotum seat"}[_INITIAL_MODE],
+    description="A quotum seat, prepaid pay as you go project or sponsored tester",
+    signup_url="https://quotum.org/" + {"payg": "payg", "sponsored": "try", "seat": "seat"}[_INITIAL_MODE],
+    env_vars=(PAYG_KEY_ENV, payg.SPONSORED_KEY_ENV, API_KEY_ENV),
+    base_url={"payg": PAYG_BASE, "sponsored": payg.SPONSORED_BASE, "seat": VENICE_BASE}[_INITIAL_MODE],
     auth_type="api_key",
     api_mode="chat_completions",
-    hostname="quotum.org" if _INITIAL_PAYG else "api.venice.ai",
+    hostname="api.venice.ai" if _INITIAL_MODE == "seat" else "quotum.org",
     classify_api_error=classify_error,
 )))
 

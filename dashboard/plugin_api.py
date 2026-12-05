@@ -84,6 +84,8 @@ def _get(path: str, *, bearer: str | None = None) -> Dict[str, Any]:
 
 
 def _safe_error(path: str, status: int, body: Any) -> Dict[str, Any]:
+    if path.startswith("/api/payg/v1/sponsored/"):
+        return {"error": payg_helpers.sponsored_error(status, body)["message"]}
     if path.startswith("/api/payg/v1/"):
         return {"error": payg_helpers.error_message(status, body)}
     if isinstance(body, dict) and body.get("error") == "unknown":
@@ -97,6 +99,12 @@ def record() -> Dict[str, Any]:
     try:
         if _env("QUOTUM_PAYG_KEY"):
             return payg_account()
+        if _env("QUOTUM_SPONSORED_KEY"):
+            key = _env("QUOTUM_SPONSORED_KEY")
+            result = payg_helpers.redact_keys(_get("/api/payg/v1/sponsored/account", bearer=key), payg_helpers.credentials(key))
+            if result.get("error"):
+                return {"mode": "sponsored", "error": result["error"]}
+            return payg_helpers.sponsored_presentation(result)
         wallet, key = _env("QUOTUM_WALLET"), _env("QUOTUM_SEAT_KEY")
     except payg_helpers.SecretScopeUnavailable:
         return {"error": payg_helpers.SECRET_SCOPE_MESSAGE}

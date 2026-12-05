@@ -2,13 +2,15 @@
 
 import math
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 KEY_ENV = "QUOTUM_PAYG_KEY"
 OUTPUT_LIMIT = 2048
 BASE = "https://quotum.org/api/payg/v1"
+SPONSORED_KEY_ENV = "QUOTUM_SPONSORED_KEY"
+SPONSORED_BASE = BASE + "/sponsored"
 PAUSED_CODES = frozenset({
     "payg-halted", "payg-unavailable", "reconciliation-required", "pilot-loss-limit",
     "pilot-kill-line", "pilot-not-started", "supplier-unavailable", "supplier-daily-limit",
@@ -144,7 +146,7 @@ def secret(name: str, *, strip: bool = True) -> str | None:
 # Public output schemas are deliberately separate from credential redaction.
 # Unknown fields, including nested diagnostics, never become SDK/browser data.
 def credentials(*extra: str) -> tuple[str, ...]:
-    return tuple(sorted({key for key in (*extra, secret(KEY_ENV), secret("QUOTUM_SEAT_KEY")) if key}, key=len, reverse=True))
+    return tuple(sorted({key for key in (*extra, secret(KEY_ENV), secret(SPONSORED_KEY_ENV), secret("QUOTUM_SEAT_KEY")) if key}, key=len, reverse=True))
 
 
 def redact_keys(value: Any, keys: tuple[str, ...]) -> Any:
@@ -250,7 +252,10 @@ MESSAGE = {"role": _string, "content": _string, "refusal": _string,
            "annotations": [{"type": _string, "url_citation": {"start_index": _count, "end_index": _count, "title": _string, "url": _string}}]}
 TOKEN_LOG = {"token": _string, "bytes": [_count], "logprob": _signed}
 LOGPROBS = {name: [{**TOKEN_LOG, "top_logprobs": [TOKEN_LOG]}] for name in ("content", "refusal")}
-RECEIPT = {"id": _text, "model": _text, "status": _text, "charge": _nano, "refund": _nano,
+RECEIPT = {"id": _text, "model": _text, "status": _text, "charge": _nano,
+           "operationId": _text, "payment": _text, "fulfillment": _text, "amount": _text,
+           "currency": _text, "accounting": _text, "outputExpiresAt": _count,
+           "refund": lambda v: project(v, {"state": _text, "dueAt": _count, "tx": _text}) if isinstance(v, dict) else _nano(v),
            "footer": {"finalPrice": _nano, "burnShare": _nano, "tokensIn": _count, "tokensOut": _count}}
 CHAT = {"id": _string, "object": _string, "created": _count, "model": _string,
         "system_fingerprint": _string, "service_tier": _string,
@@ -349,3 +354,61 @@ class DeltaRedactor:
             self._flush_choice(index, delta)
             choices.append({"index": index, "delta": delta})
         return {**self.header, "choices": choices} if choices else None
+
+
+def mode() -> str:
+    """Choose only from the active profile, without credential fallback."""
+    return "payg" if secret(KEY_ENV) else "sponsored" if secret(SPONSORED_KEY_ENV) else "seat"
+
+
+def sponsored_error(status: int | None, body: Any = None) -> dict:
+    body = redact_keys(body, credentials())
+    error = body.get("error", body) if isinstance(body, dict) else {}
+    code = error_code(body)
+    code = code if re.fullmatch(r"[a-z][a-z0-9_-]{0,80}", code) else "request_invalid"
+    doc = "https://quotum.org/try#help-" + code
+    if status in (None, 401) and code == "invalid-key":
+        message = "tester key invalid or the tester window ended · get a new key at https://quotum.org/try"
+    elif code == "tester_day_limit" and status in (None, 402):
+        message = "daily tester limit reached, resets next UTC day"
+    elif code == "tester_model" and status in (None, 400):
+        message = "model not in tester list, see https://quotum.org/api/payg/v1/sponsored/models"
+    else:
+        message = _text(error.get("message")) if isinstance(error, dict) else None
+        message = (message or "tester request failed").removesuffix(" · " + doc)
+    return {"code": code, "message": message if code == "invalid-key" else message + " · " + doc,
+            "doc_url": doc}
+
+
+def usd_micro(value: Any) -> float | None:
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,19}", value):
+        return int(value) / 1_000_000
+    return value / 1_000_000 if type(value) is int and 0 <= value <= 2 ** 63 - 1 else None
+
+
+def sponsored_presentation(account: Any) -> dict:
+    """Project the account contract, without wallet, grant or diagnostic dumps."""
+    account = redact_keys(account, credentials())
+    if not isinstance(account, dict) or account.get("error") is not None:
+        return {"mode": "sponsored", "error": "tester account unavailable. check https://quotum.org/try."}
+    expires = account.get("expires")
+    expiry = None
+    if type(expires) is int and 0 <= expires <= 253402300799999:
+        expiry = datetime.fromtimestamp(expires / 1000, timezone.utc).strftime("expires %d.%m %H:%M UTC")
+    limits = account.get("limits")
+    day = usd_micro(limits.get("dayMicro")) if isinstance(limits, dict) else None
+    rows = account.get("receipts")
+    receipts = []
+    for r in rows[:50] if isinstance(rows, list) else []:
+        if not isinstance(r, dict):
+            continue
+        hold = r.get("hold") if isinstance(r.get("hold"), dict) else {}
+        receipts.append({"id": _text(r.get("operationId")), "model": model_id(hold.get("model")),
+                         "status": _text(r.get("fulfillment")), "payment": _text(r.get("payment")),
+                         "amountUsd": usd_micro(r.get("amount"))})
+    return {"mode": "sponsored", "balance": {"availableUsd": usd_micro(account.get("balanceMicro"))},
+            "expiry": expiry, "dayLimitUsd": day, "receipts": receipts}
+
+
+def tester_money(value: Any) -> str:
+    return f"${value:.2f}" if type(value) in (int, float) and math.isfinite(value) else "unknown"
