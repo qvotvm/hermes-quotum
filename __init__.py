@@ -682,8 +682,15 @@ class QuotumProfile(ProviderProfile):
         return {PAYG_KEY_ENV: PAYG_BASE, payg.SPONSORED_KEY_ENV: payg.SPONSORED_BASE, API_KEY_ENV: VENICE_BASE}[source]
 
     def prepare_pool_entry(self, entry: Any, api_key: str) -> str:
-        # Pool routes may carry a base saved in another mode and bypass URL resolution.
-        raise ValueError("quotum uses active profile keys; remove pooled credentials and restart Hermes and the gateway")
+        key, _ = self.resolve_api_key_secret()
+        if not key:
+            raise ValueError("no active quotum key; configure QUOTUM_PAYG_KEY, QUOTUM_SPONSORED_KEY or QUOTUM_SEAT_KEY in the active Hermes profile")
+        base = self.runtime_base_url(api_key=key, default="", env_url="")
+        # Hermes returns this key but its pool runtime rereads both fields from entry.
+        # PooledCredential.runtime_api_key/runtime_base_url are read-only properties.
+        entry.access_token = key
+        entry.base_url = base
+        return key
 
     def seed_pool_credentials(self, **_: Any) -> list[dict]:
         return []

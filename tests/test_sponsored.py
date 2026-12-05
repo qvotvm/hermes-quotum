@@ -282,7 +282,7 @@ class SponsoredTests(Base):
                         self.assertEqual((creds['api_key'], creds['base_url'], creds['source']), (key, base, source))
                 os.environ.pop('QUOTUM_PAYG_KEY', None)
 
-    def test_runtime_base_refuses_stale_keys_and_pool_routes(self):
+    def test_runtime_base_refuses_stale_keys_and_repairs_pool_routes(self):
         q = self.plugin.quotum
         self.sponsored()
         for key in (SEAT_KEY, PAYG_KEY, 'unknown-key'):
@@ -291,8 +291,9 @@ class SponsoredTests(Base):
         os.environ.pop('QUOTUM_SPONSORED_KEY')
         with self.assertRaisesRegex(ValueError, 'does not match'):
             q.runtime_base_url(api_key=KEY, default=self.plugin.payg.SPONSORED_BASE, env_url='')
-        with self.assertRaisesRegex(ValueError, 'pooled credentials'):
-            q.prepare_pool_entry(types.SimpleNamespace(base_url=self.plugin.payg.SPONSORED_BASE), SEAT_KEY)
+        entry = types.SimpleNamespace(base_url=self.plugin.payg.SPONSORED_BASE, access_token=KEY)
+        self.assertEqual(q.prepare_pool_entry(entry, KEY), SEAT_KEY)
+        self.assertEqual((entry.access_token, entry.base_url), (SEAT_KEY, self.plugin.VENICE_BASE))
         self.assertEqual(q.seed_pool_credentials(suppressed_sources=frozenset(), explicitly_configured=True), [])
         with patch('agent.secret_scope.get_secret', return_value=None):
             self.assertEqual(q.resolve_api_key_secret(), ('', 'QUOTUM_SEAT_KEY'))
