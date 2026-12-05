@@ -12,9 +12,9 @@ Then run it, or make it the default:
 
 Get the key at <https://quotum.org/seat>. `/usage` shows the session's spend, what is left and the 20:00 UTC bell. If you run the gateway: `hermes gateway restart`.
 
-`hermes --provider quotum -m openai-gpt-oss-120b`
-paste the key from https://quotum.org/try as QUOTUM_SPONSORED_KEY in ~/.hermes/.env (or Hermes desktop Settings → Keys → quotum)
-PAYG key wins if both are set
+## Tester key
+
+Paste the key from <https://quotum.org/try> as `QUOTUM_SPONSORED_KEY=...` in `~/.hermes/.env`, or in Hermes desktop Settings → Keys → quotum. Then run `hermes --provider quotum -m openai-gpt-oss-120b`. A PAYG key wins if both are set.
 
 ## Pay as you go (prepaid project keys)
 
