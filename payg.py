@@ -125,7 +125,7 @@ def input_limit_message(body: Any = None) -> str:
 
 def public_error_code(status: int, body: Any) -> str:
     """Use fixed codes rather than reflecting untrusted upstream text."""
-    if status == 400 and error_code(body) == "input-limit":
+    if status == 400 and error_code(body) in {"input-limit", "context_length_exceeded"}:
         return "context_length_exceeded"
     if status == 403 and error_code(body) in {"key-model-scope", "project-model-not-allowed", "model-key-policy", "key-scope"}:
         return error_code(body)
