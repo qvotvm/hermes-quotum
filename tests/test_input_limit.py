@@ -16,10 +16,9 @@ del ModesTest
 
 BODY = {"error": {"code": "input-limit", "inputBytes": 140001, "capBytes": 131075,
                   "message": "untrusted upstream text 999999 with secret"}}
-LINE = ("request is too long for this project: 140001 bytes, cap 131075. "
-        "hermes will compress the chat; if it keeps happening start a new chat or turn off unused tools. "
-        "maximum context length is 32768 tokens.")
-PLAIN = ("request is too long for this project. hermes will compress the chat; "
+LINE = ("input is too long for this project: 140001 bytes, cap 131075. "
+        "hermes will compress the chat; if it keeps happening start a new chat or turn off unused tools.")
+PLAIN = ("input is too long for this project. hermes will compress the chat; "
          "if it keeps happening start a new chat or turn off unused tools.")
 
 
@@ -70,11 +69,44 @@ class InputLimitTests(Base):
                     self.assertFalse(verdict.should_rotate_credential)
                     self.assertFalse(verdict.should_fallback)
 
-    def test_real_hermes_parser_adopts_rounded_down_cap(self):
+    def test_real_hermes_parser_ignores_small_project_cap(self):
         self.payg()
         error = self.response_error(BODY)
-        self.assertEqual(get_context_length_from_provider_error(str(error), 200000), 32768)
+        self.assertIsNone(get_context_length_from_provider_error(str(error), 200000))
         self.assertIsNone(get_context_length_from_provider_error(str(error), 16000))
+
+    def test_catalog_context_bounds_hint_in_transport_and_classifier(self):
+        for sponsored in (False, True):
+            with self.subTest(sponsored=sponsored):
+                if sponsored:
+                    os.environ.pop("QUOTUM_PAYG_KEY", None)
+                    os.environ["QUOTUM_SPONSORED_KEY"] = "qt_" + "a" * 64
+                else:
+                    self.payg()
+                with patch.object(self.plugin, "_get_json", return_value={"data": [
+                    {"id": "qwen-4-35b-a3b", "privacy": "private", "context_length": 65536}
+                ]}):
+                    self.plugin.quotum.fetch_models()
+                for cap, hint in ((39936, None), (131075, None), (255996, None),
+                                  (256000, 64000), (262144, 65536), (1048576, 65536)):
+                    body = {"error": {"code": "input-limit", "inputBytes": cap + 1, "capBytes": cap}}
+                    error = self.response_error(body)
+                    raw = self.plugin.classify_error(status_code=400, body=body, model="qwen-4-35b-a3b")
+                    self.assertTrue(raw["should_compress"])
+                    self.assertEqual(raw["error_context"]["message"], error.body["message"])
+                    self.assertEqual(get_context_length_from_provider_error(str(error), 200000), hint)
+
+    def test_unknown_or_invalid_model_window_omits_hint(self):
+        self.payg()
+        body = {"inputBytes": 300000, "capBytes": 262144}
+        for window in (None, True, False, -1, 1.5, "65536", 8192, 63999, 2 ** 53):
+            with self.subTest(window=window):
+                self.assertNotIn("maximum context length", self.plugin.payg.input_limit_message(
+                    body, context_length=window))
+        self.plugin._remember_context_lengths("payg", [{"id": "qwen-4-35b-a3b", "context_length": 65536}])
+        self.plugin._remember_context_lengths("payg", [])
+        self.assertNotIn("maximum context length", self.response_error({"error": {
+            "code": "input-limit", **body}}).body["message"])
 
     def test_other_payg_400_remains_format_error(self):
         self.payg()

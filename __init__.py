@@ -188,6 +188,19 @@ def _private_trace(name: str, info: dict) -> None:
 
 OUTPUT_BUDGET_CODE = "quotum_reasoning_budget_exhausted"
 _PAYG_OUTPUT: dict[str, int] = {}
+_MODEL_CONTEXT: dict[str, dict[str, int]] = {}
+
+
+def _remember_context_lengths(mode: str, rows: Any) -> None:
+    _MODEL_CONTEXT[mode] = {
+        r["id"]: r["context_length"] for r in rows if isinstance(r, dict)
+        and isinstance(r.get("id"), str) and type(r.get("context_length")) is int
+        and 0 < r["context_length"] <= 2 ** 53 - 1
+    } if isinstance(rows, list) else {}
+
+
+def _model_context_length(model: str | None) -> int | None:
+    return _MODEL_CONTEXT.get(payg.mode(), {}).get(model) if isinstance(model, str) else None
 
 
 class _OutputBudget:
@@ -526,8 +539,13 @@ def _payg_client(client_kwargs: dict[str, Any], *, sponsored: bool = False) -> A
                     body = json.loads(response.read())
                 except Exception:
                     body = None
-                error = (payg.sponsored_error(response.status_code, payg.redact_keys(body, payg.credentials(actual_key, key, current_key))) if sponsored else
-                         {"code": payg.public_error_code(response.status_code, body), "message": payg.error_message(response.status_code, body)})
+                try:
+                    model = json.loads(request.read()).get("model")
+                except (ValueError, AttributeError):
+                    model = None
+                context_length = _model_context_length(model)
+                error = (payg.sponsored_error(response.status_code, payg.redact_keys(body, payg.credentials(actual_key, key, current_key)), context_length=context_length) if sponsored else
+                         {"code": payg.public_error_code(response.status_code, body), "message": payg.error_message(response.status_code, body, context_length=context_length)})
                 headers = _error_headers(response.headers, terminal=True)
                 payg.close_quietly(response)
                 headers["x-should-retry"] = "false"
@@ -690,7 +708,7 @@ def classify_error(error: Any = None, *, status_code: int | None = None, error_c
                  or payg.error_code(body) in {"input-limit", "context_length_exceeded"})):
         return {"reason": "context_overflow", "retryable": True, "should_compress": True,
                 "should_rotate_credential": False, "should_fallback": False,
-                "error_context": {"message": payg.input_limit_message(body)}}
+                "error_context": {"message": payg.input_limit_message(body, context_length=_model_context_length(model))}}
     if payg.mode() == "sponsored":
         if status_code not in (401, 402, 403, 503):
             return None
@@ -744,6 +762,7 @@ class QuotumProfile(ProviderProfile):
         if payg.mode() == "sponsored":
             try:
                 rows = _get_json(payg.SPONSORED_BASE + "/models", timeout=timeout, bearer=payg.sponsored_key()).get("data")
+                _remember_context_lengths("sponsored", rows)
                 return [r["id"] for r in rows if isinstance(r, dict) and payg.model_id(r.get("id"), payg.credentials(api_key or ""))] if isinstance(rows, list) else None
             except Exception:
                 logger.debug("quotum: tester catalog unavailable")
@@ -751,6 +770,7 @@ class QuotumProfile(ProviderProfile):
         if payg_key():
             try:
                 rows = _get_json(f"{PAYG_BASE}/models", timeout=timeout).get("data") or []
+                _remember_context_lengths("payg", rows)
                 _PAYG_OUTPUT.clear()
                 _PAYG_OUTPUT.update({r["id"]: min(n for n in (r.get("default_max_tokens"), r.get("max_tokens"), r.get("max_completion_tokens"))
                                                    if type(n) is int and n > 0)

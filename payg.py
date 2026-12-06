@@ -27,11 +27,11 @@ def error_code(body: Any) -> str:
     return str(error.get("code", "")) if isinstance(error, dict) else str(error or "")
 
 
-def error_message(status: int, body: Any = None) -> str:
+def error_message(status: int, body: Any = None, *, context_length: int | None = None) -> str:
     """One readable line and one action; never echo upstream bodies or credentials."""
     code = error_code(body)
     if status == 400 and code in {"input-limit", "context_length_exceeded"}:
-        return input_limit_message(body)
+        return input_limit_message(body, context_length=context_length)
     if status == 403:
         if code == "model-not-in-key":
             return ("this key does not include this model. officina-* models run on your seat key (QUOTUM_SEAT_KEY from https://quotum.org/seat); "
@@ -117,17 +117,21 @@ def _count(value: Any) -> int | None:
     return value if type(value) is int and 0 <= value <= 2 ** 53 - 1 else None
 
 
-def input_limit_message(body: Any = None) -> str:
+def input_limit_message(body: Any = None, *, context_length: int | None = None) -> str:
     """Only validated byte counts may enter the compression guidance."""
     error = body.get("error", body) if isinstance(body, dict) else {}
     error = error if isinstance(error, dict) else {}
     size, cap = _count(error.get("inputBytes")), _count(error.get("capBytes"))
     counts = f": {size} bytes, cap {cap}" if size is not None and cap is not None else ""
-    message = (f"request is too long for this project{counts}. hermes will compress the chat; "
+    message = (f"input is too long for this project{counts}. hermes will compress the chat; "
                "if it keeps happening start a new chat or turn off unused tools.")
-    # Hermes parses this wording from the SDK exception before compression.
-    if counts and 1024 <= cap // 4 <= 10_000_000:
-        message += f" maximum context length is {cap // 4} tokens."
+    # Hermes parses and caches this wording before compression. A project byte
+    # cap must never poison that cache with a window below its 64k minimum.
+    # "input is too long" also preserves compression without a numeric hint.
+    window = _count(context_length)
+    hint = min(window, cap // 4) if counts and window else None
+    if hint is not None and 64_000 <= hint <= 10_000_000:
+        message += f" maximum context length is {hint} tokens."
     return message
 
 
@@ -411,10 +415,10 @@ def mode() -> str:
     return "payg" if payg_project_key() else "sponsored" if sponsored_key() else "seat"
 
 
-def sponsored_error(status: int | None, body: Any = None) -> dict:
+def sponsored_error(status: int | None, body: Any = None, *, context_length: int | None = None) -> dict:
     body = redact_keys(body, credentials())
     if status == 400 and error_code(body) == "input-limit":
-        return {"code": "context_length_exceeded", "message": input_limit_message(body)}
+        return {"code": "context_length_exceeded", "message": input_limit_message(body, context_length=context_length)}
     error = body.get("error", body) if isinstance(body, dict) else {}
     code = error_code(body)
     code = code if re.fullmatch(r"[a-z][a-z0-9_-]{0,80}", code) else "request_invalid"
