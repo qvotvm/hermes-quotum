@@ -66,3 +66,18 @@ class OfficinaTest(unittest.TestCase):
         seen = self._payg_officina('officina-qwen4-35b')
         self.assertEqual(str(seen[0].url), 'https://quotum.org/api/payg/v1/chat/completions')
         self.assertEqual(seen[0].headers['authorization'], 'Bearer ' + test_modes.PAYG_KEY)
+
+
+class ReasoningWireTest(unittest.TestCase):
+    setUp = test_modes.ModesTest.setUp
+    start = test_modes.ModesTest.start
+
+    def test_reasoning_reaches_the_gateway_for_officina_and_payg_only(self):
+        extras = self.plugin.quotum.build_api_kwargs_extras
+        off, on = {"enabled": False}, {"enabled": True, "effort": "low"}
+        self.assertEqual(extras(reasoning_config=off, model='officina-qwen4-35b'), ({"reasoning": {"enabled": False}}, {}))
+        self.assertEqual(extras(reasoning_config=on, model='officina-qwen4-35b'), ({"reasoning": {"enabled": True, "effort": "low"}}, {}))
+        self.assertEqual(extras(reasoning_config=off, model='venice-uncensored'), ({}, {}))
+        self.assertEqual(extras(reasoning_config=None, model='officina-qwen4-35b'), ({}, {}))
+        test_modes.ModesTest.payg(self)
+        self.assertEqual(extras(reasoning_config=off, model='venice-uncensored'), ({"reasoning": {"enabled": False}}, {}))

@@ -796,6 +796,16 @@ class QuotumProfile(ProviderProfile):
             params["enable_x_search"] = True
         return {"venice_parameters": params}
 
+    def build_api_kwargs_extras(self, *, reasoning_config: dict | None = None, model: str | None = None,
+                                **context: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+        # Only the quotum gateway (payg, and officina-* in any mode) reads this shape; Venice direct stays as it was.
+        if not isinstance(reasoning_config, dict) or (payg.mode() == "seat" and not str(model or "").startswith("officina-")):
+            return {}, {}
+        if reasoning_config.get("enabled") is False:
+            return {"reasoning": {"enabled": False}}, {}
+        effort = str(reasoning_config.get("effort") or "").strip().lower()
+        return ({"reasoning": {"enabled": True, "effort": effort}} if effort else {}), {}
+
     def create_client(self, **client_kwargs: Any) -> Any | None:
         if payg.mode() != "seat":
             return _payg_client(client_kwargs, sponsored=payg.mode() == "sponsored")
