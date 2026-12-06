@@ -144,6 +144,21 @@ class InputLimitTests(Base):
     def test_seat_mode_does_not_claim_project_input_errors(self):
         self.assertIsNone(self.plugin.classify_error(status_code=400, body=BODY))
 
+    def test_seat_officina_input_limit_compresses(self):
+        seen = []
+        def handle(req):
+            seen.append(req)
+            return httpx.Response(400, json=BODY)
+        with self.assertRaises(openai.BadRequestError) as caught:
+            self.sdk_client(handle).chat.completions.create(model="officina-inkling-2-mini", messages=[])
+        self.assertEqual(seen[0].url.host, "api.quotum.org")
+        error = caught.exception
+        self.assertEqual(error.body, {"code": "context_length_exceeded", "message": LINE})
+        self.assertNotIn("untrusted", str(error))
+        verdict = self.verdict(error, self.plugin.quotum)
+        self.assertEqual(verdict.reason.value, "context_overflow")
+        self.assertTrue(verdict.should_compress)
+
 
 def load_tests(loader, tests, pattern):
     return unittest.TestSuite(InputLimitTests(name) for name in sorted(InputLimitTests.__dict__) if name.startswith("test_"))

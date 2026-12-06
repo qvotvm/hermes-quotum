@@ -455,6 +455,17 @@ def _quotum_client(client_kwargs: dict[str, Any]) -> Any:
                 status = response.status_code
                 headers = _error_headers(response.headers, terminal=status in (401, 402))
                 quota_error = None
+                if status == 400 and request.url.host == "api.quotum.org":
+                    try:
+                        officina_body = json.loads(response.read())
+                    except ValueError:
+                        officina_body = None
+                    if payg.error_code(officina_body) == "input-limit":
+                        payg.close_quietly(response)
+                        return _health_response(httpx.Response(400, headers=headers, json={"error": {
+                            "code": "context_length_exceeded",
+                            "message": payg.input_limit_message(officina_body, context_length=_model_context_length(model))}},
+                            request=request), decision)
                 if status == 402 and request.url.host == "api.quotum.org":
                     try:
                         data = json.loads(response.read()).get("error", {})
@@ -708,9 +719,10 @@ def classify_error(error: Any = None, *, status_code: int | None = None, error_c
     if error_code == OUTPUT_BUDGET_CODE or payg.error_code(body) == OUTPUT_BUDGET_CODE:
         return {"reason": "format_error", "retryable": False, "should_compress": False,
                 "should_rotate_credential": False, "should_fallback": False}
-    if (status_code == 400 and payg.mode() in {"payg", "sponsored"}
-            and (error_code in ("input-limit", "context_length_exceeded")
-                 or payg.error_code(body) in {"input-limit", "context_length_exceeded"})):
+    if status_code == 400 and (
+            payg.mode() in {"payg", "sponsored"} and (error_code in ("input-limit", "context_length_exceeded")
+                                                      or payg.error_code(body) in {"input-limit", "context_length_exceeded"})
+            or payg.error_code(body) == "context_length_exceeded"):
         return {"reason": "context_overflow", "retryable": True, "should_compress": True,
                 "should_rotate_credential": False, "should_fallback": False,
                 "error_context": {"message": payg.input_limit_message(body, context_length=_model_context_length(model))}}
