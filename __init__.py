@@ -700,6 +700,9 @@ def _supported_kwargs(cls: type, kwargs: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in kwargs.items() if k in known}
 
 
+SEAT_QUOTA_CODES = frozenset({"seat-quota-exhausted", "paid-officina-starts-next-session"})
+
+
 def classify_error(error: Any = None, *, status_code: int | None = None, error_code: Any = None, message: str | None = None, body: Any = None, model: str | None = None, **_: Any) -> dict[str, Any] | None:
     """Venice answers 402 when the key's cap is spent and 401 when the key was deleted or rotated."""
     if error_code == OUTPUT_BUDGET_CODE or payg.error_code(body) == OUTPUT_BUDGET_CODE:
@@ -711,6 +714,10 @@ def classify_error(error: Any = None, *, status_code: int | None = None, error_c
         return {"reason": "context_overflow", "retryable": True, "should_compress": True,
                 "should_rotate_credential": False, "should_fallback": False,
                 "error_context": {"message": payg.input_limit_message(body, context_length=_model_context_length(model))}}
+    seat_code = error_code if error_code in SEAT_QUOTA_CODES else payg.error_code(body)
+    if status_code == 402 and seat_code in SEAT_QUOTA_CODES:
+        return {"reason": "rate_limit", "retryable": False, "should_rotate_credential": False, "should_fallback": False,
+                "error_context": {"message": payg.error_message(402, body or {"code": seat_code})}}
     if payg.mode() == "sponsored":
         if status_code not in (401, 402, 403, 503):
             return None

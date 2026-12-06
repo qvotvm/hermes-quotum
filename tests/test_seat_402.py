@@ -26,5 +26,18 @@ class Seat402Tests(unittest.TestCase):
         self.assertEqual(self.plugin.payg.public_error_code(503, down), "model-unavailable")
 
 
+    def test_seat_quota_402_is_a_limit_not_billing(self):
+        exhausted = {"error": {"code": "seat-quota-exhausted", "bucket": "officina-deepseek", "reset": "2026-12-07T00:00:00Z"}}
+        for body, kwargs in ((exhausted, {}), (None, {"error_code": "paid-officina-starts-next-session"})):
+            for mode in ("seat", "payg"):
+                if mode == "payg":
+                    self.payg()
+                verdict = self.plugin.classify_error(status_code=402, body=body, **kwargs)
+                self.assertEqual(verdict["reason"], "rate_limit")
+                self.assertFalse(verdict["should_fallback"])
+                self.assertNotIn("top up", verdict["error_context"]["message"])
+        self.assertIn("2026-12-07T00:00:00Z", self.plugin.classify_error(status_code=402, body=exhausted)["error_context"]["message"])
+        self.assertEqual(self.plugin.classify_error(status_code=402, body={"error": {"code": "insufficient_credit"}})["reason"], "billing")
+
 if __name__ == "__main__":
     unittest.main()
