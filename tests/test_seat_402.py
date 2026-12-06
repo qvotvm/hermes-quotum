@@ -37,6 +37,9 @@ class Seat402Tests(unittest.TestCase):
                 self.assertFalse(verdict["should_fallback"])
                 self.assertNotIn("top up", verdict["error_context"]["message"])
         self.assertIn("2026-12-07T00:00:00Z", self.plugin.classify_error(status_code=402, body=exhausted)["error_context"]["message"])
+        paid = {"error": {"code": "paid-officina-starts-next-session", "bucket": "officina-deepseek", "reset": "2026-12-07T00:00:00Z", "reset_at": "2026-12-07T00:00:00Z"}}
+        line = self.plugin.classify_error(status_code=402, body=paid)["error_context"]["message"]
+        self.assertIn("officina-deepseek", line); self.assertIn("2026-12-07T00:00:00Z", line)
         self.assertEqual(self.plugin.classify_error(status_code=402, body={"error": {"code": "insufficient_credit"}})["reason"], "billing")
 
 if __name__ == "__main__":

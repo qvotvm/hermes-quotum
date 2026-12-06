@@ -48,8 +48,10 @@ def error_message(status: int, body: Any = None, *, context_length: int | None =
             return (f"seat free daily quota for {bucket or 'this model'} is used up (seat-quota-exhausted). "
                     f"pick another officina-* model or wait for the reset{f' at {reset}' if reset else ''}. see https://quotum.org/seat.")
         if code == "paid-officina-starts-next-session":
-            return ("seat free daily quota for this model is used up and paid officina is not on for this seat yet "
-                    "(paid-officina-starts-next-session). pick another officina-* model or wait for the daily reset. see https://quotum.org/seat.")
+            error = body.get("error") if isinstance(body, dict) and isinstance(body.get("error"), dict) else {}
+            bucket, reset = error.get("bucket"), error.get("reset")
+            return (f"seat free daily quota for {bucket or 'this model'} is used up and paid officina is not on for this seat yet "
+                    f"(paid-officina-starts-next-session). pick another officina-* model or wait for the daily reset{f' at {reset}' if reset else ''}. see https://quotum.org/seat.")
         return "payg insufficient balance. top up your project at https://quotum.org/payg."
     if code in RECONCILING_CODES:
         return "quotum is reconciling payments. retry in a minute; your key and balance are kept."
