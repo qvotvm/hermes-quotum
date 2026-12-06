@@ -897,6 +897,28 @@ class QuotumProfile(ProviderProfile):
                                     raw={k: v for k, v in view.items() if k != "receipts"},
                                     windows=(AccountUsageWindow(label="balance", detail=f"{payg.tester_money(balance)} USDG"),))
 
+    def _seat_quota_usage(self, now: datetime, quota: dict, key: str):
+        from agent.account_usage import AccountUsageSnapshot, AccountUsageWindow
+
+        reset = _iso(quota.get("resetAt"))
+        windows, details = [], [f"seat {quota.get('seat')}: free Officina tokens today, reset {quota.get('resetAt') or 'unknown'}"]
+        for name, q in quota["quotas"].items():
+            limit, used, left = q["limit"], q["used"], q["left"]
+            percent = 100.0 * used / limit if used is not None and limit > 0 else None
+            windows.append(AccountUsageWindow(**_supported_kwargs(AccountUsageWindow, {
+                "label": name, "used_percent": percent, "reset_at": reset, "scope": "model",
+                "detail": f"{left:,} of {limit:,} tokens left" if left is not None else f"{limit:,} tokens a day"})))
+            details.append(f"{name}: {used if used is not None else 'unknown':,} used, {left if left is not None else 'unknown':,} left of {limit:,}")
+        m = meter(key) if meter_handle(key) is not None else None
+        if m is not None:
+            details.append(f"seat dollars this session: {_usd(m.get('spentUsd'))} of {_usd(m.get('capUsd'))}, {_usd(m.get('leftUsd'))} left")
+            if m.get("bellAt"):
+                windows.append(AccountUsageWindow(label="seat dollars", reset_at=_iso(m.get("bellAt")),
+                                                  used_percent=100.0 * m["spentUsd"] / m["capUsd"] if _number(m.get("spentUsd")) and _number(m.get("capUsd")) and m["capUsd"] > 0 else None,
+                                                  detail=f"{_usd(m.get('leftUsd'))} left"))
+        return AccountUsageSnapshot(provider=self.name, source="quotum_officina", fetched_at=now, title="quotum seat",
+                                    windows=tuple(windows), details=tuple(details), raw={"officina": quota, "seat": m})
+
     def _fetch_payg_usage(self, now: datetime):
         from agent.account_usage import AccountUsageSnapshot, AccountUsageWindow
 
@@ -919,6 +941,9 @@ class QuotumProfile(ProviderProfile):
             status = payg.redact_keys(_get_json(f"{PAYG_BASE}/status"), payg.credentials(key))
         except Exception:
             status = {"error": "payg intake status is unavailable. check https://quotum.org/payg."}
+        quota = payg.seat_quota(m, payg.credentials(key))
+        if quota is not None:
+            return self._seat_quota_usage(now, quota, key)
         view = payg.presentation(m, status)
         if view.get("error"):
             return AccountUsageSnapshot(provider=self.name, source="quotum_payg", fetched_at=now,

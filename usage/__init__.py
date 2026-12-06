@@ -49,8 +49,11 @@ def usage() -> dict:
     quotas = data.get("quotas") if isinstance(data, dict) else None
     if not isinstance(quotas, dict):
         return {"error": "quotum meter returned no quotas"}
-    return {"seat": data.get("seat"), "reset": data.get("reset"), "unit": "tokens (output + input/4)",
-            "models": {m: {"limit": q.get("limit"), "left": q.get("left")} for m, q in quotas.items() if isinstance(q, dict)}}
+    return {"seat": data.get("seat"), "reset_at": data.get("reset_at") or data.get("reset"),
+            "unit": "tokens (output + input; cached input counts a tenth)",
+            "models": {m: {k: round(q[k]) if isinstance(q.get(k), (int, float)) else None for k in ("limit", "used", "left")}
+                       for m, q in quotas.items() if isinstance(q, dict)},
+            "seat_dollars": "the seat's dollar meter is in /usage"}
 
 
 def handler(args, **kwargs):

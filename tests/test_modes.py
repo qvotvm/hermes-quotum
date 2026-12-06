@@ -307,6 +307,27 @@ class ModesTest(unittest.TestCase):
         self.assertIn("unsupported balance unit", self.api.account()["error"])
         self.assertIn("unsupported balance unit", self.plugin.quotum.fetch_account_usage().unavailable_reason)
 
+    def test_seat_key_in_payg_slot_shows_officina_quota_and_seat_dollars(self):
+        self.payg()
+        seat = {"seat": 20, "reset": "2026-12-07T00:00:00.000Z", "reset_at": "2026-12-07T00:00:00.000Z",
+                "quotas": {"officina-qwen4-35b": {"limit": 8000000, "used": 390192, "left": 7609808.25},
+                           "officina-inkling-2-mini": {"limit": 14000000, "used": 0, "left": 14000000}}}
+        dollars = {"seat": 20, "session": 73, "kind": "seat", "capUsd": 4.0, "spentUsd": 1.0, "leftUsd": 3.0, "bellAt": "2026-12-06T20:00:00Z"}
+        self.json_routes({self.plugin.PAYG_BASE + "/meter": seat, self.plugin.PAYG_BASE + "/status": {"intake": True},
+                          self.plugin.SITE + "/api/meter/" + self.plugin.key_hash(PAYG_KEY): dollars})
+        snapshot = self.plugin.quotum.fetch_account_usage()
+        self.assertIsNone(snapshot.unavailable_reason)
+        qwen = next(w for w in snapshot.windows if w.label == "officina-qwen4-35b")
+        self.assertEqual(qwen.reset_at.isoformat(), "2026-12-07T00:00:00+00:00")
+        self.assertAlmostEqual(qwen.used_percent, 100.0 * 390192 / 8000000)
+        self.assertIn("7,609,808 of 8,000,000", qwen.detail)
+        text = " ".join(snapshot.details)
+        self.assertIn("officina-inkling-2-mini: 0 used, 14,000,000 left", text)
+        self.assertIn("$1.0000 of $4.0000", text)
+        self.assertNotIn("unsupported", text)
+        self.assertNotIn(PAYG_KEY, json.dumps(snapshot.raw))
+        self.assertIn("seat key", self.api.account()["error"])
+
     def test_status_failure_preserves_balance_and_receipts(self):
         self.payg()
         error = urllib.error.HTTPError(self.plugin.PAYG_BASE + "/status", 503, "fixture", {}, io.BytesIO(b'{}'))

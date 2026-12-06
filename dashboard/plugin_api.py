@@ -145,6 +145,9 @@ def payg_account() -> Dict[str, Any]:
     meter = payg_helpers.redact_keys(_get("/api/payg/v1/meter", bearer=key), payg_helpers.credentials(key))
     if meter.get("error"):
         return {"mode": "payg", "error": meter["error"]}
+    quota = payg_helpers.seat_quota(meter, payg_helpers.credentials(key))
+    if quota is not None:
+        return {"mode": "payg", "error": "this is a seat key: free Officina quota left per model is in /usage and the quotum_usage tool."}
     status = payg_helpers.redact_keys(_get("/api/payg/v1/status"), payg_helpers.credentials(key))
     return payg_helpers.presentation(meter, status)
 

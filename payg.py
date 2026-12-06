@@ -258,6 +258,25 @@ def seat_meter(value: Any, keys: tuple[str, ...]) -> dict | None:
     return result
 
 
+def seat_quota(value: Any, keys: tuple[str, ...]) -> dict | None:
+    """The keeper answers a seat key's /meter with free Officina quotas per model, not a USD balance."""
+    if not isinstance(value, dict) or not isinstance(value.get("quotas"), dict) or "unit" in value:
+        return None
+    value = redact_keys(value, keys)
+    quotas = {}
+    for name, q in value["quotas"].items():
+        if not isinstance(q, dict) or model_id(name, keys) is None:
+            continue
+        limit, used, left = (_amount(q.get(k)) for k in ("limit", "used", "left"))
+        if limit is None:
+            continue
+        if used is None and left is not None:
+            used = max(0, limit - left)
+        quotas[name] = {"limit": round(limit), "used": None if used is None else round(min(used, limit)),
+                        "left": None if left is None else round(left)}
+    return {"seat": _count(value.get("seat")), "resetAt": _timestamp(value.get("reset_at") or value.get("reset")), "quotas": quotas}
+
+
 SEAL_IDS = frozenset(("bells_held", "held_through", "bell_one", "witness", "same_block", "pyre", "pyre_days",
     "seated", "never_idle", "used", "agent_on_seat", "zero_left", "came_back", "calls_sealed", "closest",
     "beat_house", "beat_open", "by_hand", "own_agent", "within_a_bip", "guesses", "beat_bot", "guess_bip", "full_house"))

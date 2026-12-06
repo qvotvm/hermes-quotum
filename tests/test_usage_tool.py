@@ -39,7 +39,15 @@ class UsageToolTest(unittest.TestCase):
         self.assertEqual(seen[0].full_url, "https://api.quotum.org/v1/meter")
         self.assertEqual(seen[0].get_header("Authorization"), "Bearer " + KEY)
         self.assertNotIn(KEY, out)
-        self.assertEqual(json.loads(out)["models"]["officina-qwen4-35b"], {"limit": 400000, "left": 1})
+        self.assertEqual(json.loads(out)["models"]["officina-qwen4-35b"], {"limit": 400000, "used": None, "left": 1})
+
+    def test_used_and_reset_at_are_passed_through_rounded(self):
+        body = {"seat": 20, "reset": "2026-12-07T00:00:00.000Z", "reset_at": "2026-12-07T00:00:00.000Z",
+                "quotas": {"officina-qwen4-35b": {"limit": 8000000, "used": 390192, "left": 7609808.25}}}
+        with patch("urllib.request.urlopen", lambda request, timeout: io.BytesIO(json.dumps(body).encode())):
+            out = json.loads(self.tool.handler({}))
+        self.assertEqual(out["reset_at"], "2026-12-07T00:00:00.000Z")
+        self.assertEqual(out["models"]["officina-qwen4-35b"], {"limit": 8000000, "used": 390192, "left": 7609808})
 
     def test_errors_never_carry_the_key(self):
         error = urllib.error.HTTPError("u", 401, KEY, {}, io.BytesIO(json.dumps({"error": {"code": "invalid-key"}}).encode()))
