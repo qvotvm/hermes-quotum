@@ -922,6 +922,12 @@ except payg.SecretScopeUnavailable:
     # Registration remains import-safe on old hosts. Credential-dependent hooks
     # resolve again and report the upgrade error before creating a client.
     _INITIAL_MODE = "seat"
+except RuntimeError as exc:
+    # A multiplexed gateway imports plugins with no profile scope installed;
+    # hooks resolve the mode again inside each profile's scope.
+    if type(exc).__name__ != "UnscopedSecretError":
+        raise
+    _INITIAL_MODE = "seat"
 
 
 quotum = QuotumProfile(**_supported_kwargs(QuotumProfile, dict(
