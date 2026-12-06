@@ -102,7 +102,7 @@ class SponsoredTests(Base):
                 self.assertEqual(q.base_url, {'payg': p.PAYG_BASE, 'sponsored': p.payg.SPONSORED_BASE, 'seat': p.VENICE_BASE}[expected])
                 self.assertEqual(q.hostname, 'api.venice.ai' if expected == 'seat' else 'quotum.org')
                 if expected == 'sponsored':
-                    self.assertEqual(q.display_name, 'quotum tester')
+                    self.assertEqual(q.display_name, 'quotum')
                     self.assertEqual(q.signup_url, 'https://quotum.org/try')
                 with q.create_client(api_key='other-provider-key') as client:
                     self.assertEqual(client.api_key, KEY if expected == 'sponsored' else PAYG_KEY if expected == 'payg' else 'other-provider-key')

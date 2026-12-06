@@ -42,9 +42,19 @@ def error_message(status: int, body: Any = None, *, context_length: int | None =
     if status == 402:
         if code == "session_limit":
             return "payg session limit reached. raise the session limit at https://quotum.org/payg."
+        if code == "seat-quota-exhausted":
+            error = body.get("error") if isinstance(body, dict) and isinstance(body.get("error"), dict) else {}
+            bucket, reset = error.get("bucket"), error.get("reset")
+            return (f"seat free daily quota for {bucket or 'this model'} is used up (seat-quota-exhausted). "
+                    f"pick another officina-* model or wait for the reset{f' at {reset}' if reset else ''}. see https://quotum.org/seat.")
+        if code == "paid-officina-starts-next-session":
+            return ("seat free daily quota for this model is used up and paid officina is not on for this seat yet "
+                    "(paid-officina-starts-next-session). pick another officina-* model or wait for the daily reset. see https://quotum.org/seat.")
         return "payg insufficient balance. top up your project at https://quotum.org/payg."
     if code in RECONCILING_CODES:
         return "quotum is reconciling payments. retry in a minute; your key and balance are kept."
+    if code == "model-unavailable":
+        return "this model is unavailable right now (model-unavailable). retry in a few minutes or pick another model."
     if status == 503 or code in PAUSED_CODES:
         return "payg intake is paused. check https://quotum.org/payg and wait for intake to reopen."
     if status == 401:
@@ -146,7 +156,9 @@ def public_error_code(status: int, body: Any) -> str:
     if status == 403 and error_code(body) in {"key-model-scope", "project-model-not-allowed", "model-key-policy", "key-scope"}:
         return error_code(body)
     if status == 402:
-        return "session_limit" if error_code(body) == "session_limit" else "insufficient_balance"
+        return error_code(body) if error_code(body) in {"session_limit", "seat-quota-exhausted", "paid-officina-starts-next-session"} else "insufficient_balance"
+    if status == 503 and error_code(body) == "model-unavailable":
+        return "model-unavailable"
     return {401: "invalid-key", 403: "access-denied", 404: "not-found", 429: "rate-limit", 503: "payg-unavailable"}.get(status, "payg-error")
 
 

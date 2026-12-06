@@ -460,6 +460,8 @@ def _quotum_client(client_kwargs: dict[str, Any]) -> Any:
                         data = json.loads(response.read()).get("error", {})
                         if data.get("code") == "seat-quota-exhausted":
                             quota_error = f"quotum seat quota exhausted for {data.get('bucket', 'unknown')}. resets {data.get('reset', 'at 00:00Z')}."
+                        elif data.get("code") == "paid-officina-starts-next-session":
+                            quota_error = "quotum seat free quota for this model is used up; paid officina is not on for this seat yet. pick another officina-* model or wait for 00:00Z."
                     except (ValueError, AttributeError):
                         pass
                 payg.close_quietly(response)
@@ -924,8 +926,8 @@ except payg.SecretScopeUnavailable:
 
 quotum = QuotumProfile(**_supported_kwargs(QuotumProfile, dict(
     name=PROVIDER_ID,
-    display_name={"payg": "quotum pay as you go", "sponsored": "quotum tester", "seat": "quotum seat"}[_INITIAL_MODE],
-    description="A quotum seat, prepaid pay as you go project or sponsored tester. A tester key (qt_…) goes in the same field.",
+    display_name="quotum",
+    description={"payg": "pay as you go", "sponsored": "tester", "seat": "seat"}[_INITIAL_MODE] + ". A quotum seat, prepaid pay as you go project or sponsored tester. A tester key (qt_…) goes in the same field.",
     signup_url="https://quotum.org/" + {"payg": "payg", "sponsored": "try", "seat": "seat"}[_INITIAL_MODE],
     env_vars=(PAYG_KEY_ENV, payg.SPONSORED_KEY_ENV, API_KEY_ENV),
     base_url={"payg": PAYG_BASE, "sponsored": payg.SPONSORED_BASE, "seat": VENICE_BASE}[_INITIAL_MODE],

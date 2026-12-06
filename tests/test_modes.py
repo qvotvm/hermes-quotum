@@ -102,7 +102,7 @@ class ModesTest(unittest.TestCase):
     def test_seat_default_registration_and_hooks(self):
         q = self.plugin.quotum
         self.assertEqual(q.base_url, self.plugin.VENICE_BASE)
-        self.assertEqual(q.display_name, "quotum seat")
+        self.assertEqual(q.display_name, "quotum")
         self.assertEqual(q.env_vars, ("QUOTUM_PAYG_KEY", "QUOTUM_SPONSORED_KEY", "QUOTUM_SEAT_KEY"))
         q.create_client(api_key=SEAT_KEY).close()
         self.assertEqual(q.build_extra_body(), {"venice_parameters": {"include_venice_system_prompt": False}})
@@ -134,7 +134,7 @@ class ModesTest(unittest.TestCase):
         plugin = load("quotum_payg_registration", ROOT / "__init__.py", True)
         self.assertEqual(plugin.quotum.base_url, "https://quotum.org/api/payg/v1")
         self.assertEqual(plugin.quotum.hostname, "quotum.org")
-        self.assertEqual(plugin.quotum.display_name, "quotum pay as you go")
+        self.assertEqual(plugin.quotum.display_name, "quotum")
 
     def test_seat_chat_wire(self):
         seen = []
