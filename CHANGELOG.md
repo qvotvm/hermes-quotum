@@ -1,7 +1,13 @@
 # Changelog
 
-## 0.5.0 (2026-12-05)
+## 0.5.0 (2026-12-09)
 
+- route officina models through the quotum gateway with the seat key, also in PAYG mode. send reasoning on/off to the gateway for officina and PAYG.
+- add the quotum_usage tool and per-model officina quota from /v1/meter; a seat key in the PAYG slot shows officina quota and seat dollars instead of an unsupported unit.
+- seat quota 402s classify as a rate limit, not billing, and name the real quota code; paid-officina 402s name the bucket and reset time when the gateway sends them. 503 model-unavailable, 403 model-not-in-key and reconciliation errors get their own lines. the model picker shows one name, quotum.
+- compress chats that exceed project input caps or return upstream context_length_exceeded, including the seat officina input-limit 400. bound context hints by the catalog window and the Hermes minimum.
+- keep the plugin importable on a multiplexed gateway without a profile scope; mode falls back to seat until a scoped hook resolves it.
+- bind runtime credentials and saved pool rows to the active quotum mode, and redact pinned tester keys after profile switches.
 - PAYG chat asks for each model's catalog default output limit instead of a fixed 2048 tokens, so reasoning models keep room for the answer; fall back to 8192 before the catalog loads.
 - add profile-scoped sponsored tester keys, after PAYG and before seats, in the existing Hermes Keys card.
 - use authenticated tester models, chat and account endpoints within the existing destination guard. disable SDK retries and credential fallback hints; preserve tester error guidance in JSON and SSE.
