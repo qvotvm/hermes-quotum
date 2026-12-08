@@ -69,8 +69,10 @@ tester calls have no SDK retries. invalid keys may also mean the tester window e
 | request | host | what it carries |
 |---|---|---|
 | seat chat completions | api.venice.ai | your prompts, the model's replies and the key, straight from your machine to Venice |
+| seat chat completions for `officina-*` models | api.quotum.org/v1/chat/completions | your prompts and the seat key; quotum's Officina servers run these open models and return the reply |
+| the `quotum_usage` tool | api.quotum.org/v1/meter | the seat key; the seat's free Officina quota per model, returned to you and never shown to the model |
 | model list and optional preflight prices | quotum.org/api/seat/models | nothing of yours: the public catalog of the seat's models |
-| `/usage`, 402 reset guidance and optional preflight | quotum.org/api/meter/&lt;h&gt; | h, the first 16 hex characters of the key's sha256, and the plugin version in a header. The key itself is never sent to quotum.org |
+| `/usage`, 402 reset guidance and optional preflight | quotum.org/api/meter/&lt;h&gt; | h, the first 16 hex characters of the key's sha256, and the plugin version in a header. The key itself is never sent to quotum.org; only `officina-*` chat and `quotum_usage` send it, to api.quotum.org |
 | model health (unless `QUOTUM_MODEL_HEALTH=off`) | metrics.venice.ai/v1/index.json and checked model details | no key; public uptime and latency metrics |
 | X search model list (only with `QUOTUM_X_SEARCH=1`) | api.venice.ai/api/v1/models | nothing of yours: Venice's public model catalog, read once to see which models support X search |
 | the Seals tab in `hermes dashboard` | quotum.org/api/meter/&lt;h&gt;, then quotum.org/api/record?seat=N | the same h as `/usage`, which answers the seat number; then the seat's public record by its number. The tab never sends the seat key |
@@ -78,7 +80,7 @@ tester calls have no SDK retries. invalid keys may also mean the tester window e
 | PAYG model list and intake status | quotum.org/api/payg/v1/models, /status | no key; public catalog and intake status |
 | PAYG `/usage` and the dashboard | quotum.org/api/payg/v1/meter | the project bearer; balance and recent receipts. Individual receipts are available from `/api/payg/v1/receipts/<id>` with that bearer. The dashboard browser receives balance and receipt metadata, never the bearer |
 
-In seat mode, quotum never sees a prompt or a reply. The keeper reads only the dollar amount Venice reports for each key and publishes it per seat in the daily receipt. In PAYG mode, quotum's gateway processes prompts and replies; receipts contain billing metadata, not prompt or reply text.
+In seat mode, quotum sees prompts and replies only for `officina-*` models, which it runs itself; Venice models go straight to Venice. The keeper reads only the dollar amount Venice reports for each key and publishes it per seat in the daily receipt. In PAYG mode, quotum's gateway processes prompts and replies; receipts contain billing metadata, not prompt or reply text.
 
 There is no telemetry, no wallet code and no self-update. The seat meter is read for `/usage`, after a 402, and before inference only when preflight is enabled. Those provider reads share a cache per key hash, including failures, for five minutes by default. Seat catalog prices use the same interval. Dashboard seat records retain their separate 120-second cache; PAYG balance and receipts are fetched fresh on usage or dashboard refresh. Metadata requests do not follow redirects. Both inference clients restrict destinations to their mode's HTTPS host, disable environment proxy routing and ignore supplied custom HTTP clients. Credentials come only through Hermes's active profile scope via `agent.secret_scope.get_secret`. There is no process environment fallback. If the API or its accessor is absent, imports still succeed, provider actions raise a clear upgrade error before making a request, and the dashboard returns the same local guidance. Failures inside the API remain errors. Hermes reads the setup files described above; the plugin never reads credential files.
 
