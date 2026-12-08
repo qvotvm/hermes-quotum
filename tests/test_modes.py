@@ -45,6 +45,7 @@ def hook_fixtures():
     # Only the small registration/usage contract is mocked; HTTP and SDK behavior are real.
     providers = types.ModuleType("providers")
     providers.register_provider = lambda profile: None
+    providers.bundled_profile = lambda name: None
     base = types.ModuleType("providers.base")
     fields = ["name", "display_name", "description", "signup_url", "env_vars", "base_url", "auth_type", "api_mode", "hostname", "classify_api_error"]
     base.ProviderProfile = dataclasses.make_dataclass("ProviderProfile", [(f, object, dataclasses.field(default=None)) for f in fields])
@@ -65,6 +66,7 @@ class ModesTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         constants = types.ModuleType("hermes_constants")
         constants.get_hermes_home = lambda: self.tmp.name
+        constants.profile_cli_selector = lambda: ""
         self.start(patch.dict(sys.modules, {**hook_fixtures(), "hermes_constants": constants}))
         self.start(patch.dict(os.environ, {"QUOTUM_SEAT_KEY": SEAT_KEY, "QUOTUM_MODEL_HEALTH": "off"}, clear=True))
         self.start(patch("urllib.request.urlopen", side_effect=AssertionError("unmocked network access")))
