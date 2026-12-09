@@ -12,6 +12,8 @@ Then run it, or make it the default:
 
 Get the key at <https://quotum.org/seat>. `/usage` shows the session's spend, what is left and the 20:00 UTC bell. If you run the gateway: `hermes gateway restart`.
 
+The `quotum_usage` tool (free Officina quota left on the seat) is a separate plugin; install it with `hermes plugins install qvotvm/hermes-quotum/usage --enable`.
+
 ## Tester key
 
 A tester key (qt_…) goes in the same field.
