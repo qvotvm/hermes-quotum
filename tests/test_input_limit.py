@@ -23,13 +23,13 @@ PLAIN = ("input is too long for this project. hermes will compress the chat; "
 
 
 class InputLimitTests(Base):
-    def response_error(self, body):
+    def response_error(self, body, model="qwen-4-35b-a3b"):
         seen = []
         def handle(req):
             seen.append(req)
             return httpx.Response(400, json=body)
         with self.assertRaises(openai.BadRequestError) as caught:
-            self.sdk_client(handle).chat.completions.create(model="qwen-4-35b-a3b", messages=[])
+            self.sdk_client(handle).chat.completions.create(model=model, messages=[])
         self.assertEqual(len(seen), 1)
         return caught.exception
 
@@ -107,6 +107,65 @@ class InputLimitTests(Base):
         self.plugin._remember_context_lengths("payg", [])
         self.assertNotIn("maximum context length", self.response_error({"error": {
             "code": "input-limit", **body}}).body["message"])
+
+    def alias_catalog(self, rows):
+        self.payg()
+        self.json_routes({self.plugin.PAYG_BASE + "/models": {"data": rows}})
+        return self.plugin.quotum.fetch_models()
+
+    def window_hint(self, model):
+        body = {"error": {"code": "input-limit", "inputBytes": 1048577, "capBytes": 1048576}}
+        error = self.response_error(body, model=model)
+        self.assertEqual(self.plugin.classify_error(status_code=400, body=body, model=model)["error_context"]["message"],
+                         error.body["message"])
+        return get_context_length_from_provider_error(str(error), 1000000)
+
+    def test_stock_id_takes_window_and_output_of_its_alias(self):
+        ids = self.alias_catalog([
+            {"id": "officina-gemma-4-31b-uncensored", "alias_of": "officina-gemma-4-31b", "upstream": "officina",
+             "context_length": 131072, "default_max_tokens": 16384, "max_tokens": 32768}])
+        self.assertEqual(ids, ["officina-gemma-4-31b-uncensored"])
+        for model in ("officina-gemma-4-31b-uncensored", "officina-gemma-4-31b"):
+            with self.subTest(model=model):
+                self.assertEqual(self.window_hint(model), 131072)
+                self.assertEqual(self.plugin.quotum.get_max_tokens(model), 16384)
+
+    def test_listed_stock_row_wins_and_aliases_of_one_stock_id_take_the_smaller(self):
+        ids = self.alias_catalog([
+            {"id": "officina-gemma-4-31b-uncensored", "alias_of": "officina-gemma-4-31b", "upstream": "officina",
+             "context_length": 131072, "max_tokens": 16384},
+            {"id": "officina-gemma-4-31b", "upstream": "officina", "context_length": 65536, "max_tokens": 4096},
+            {"id": "officina-deepseek-v4-uncensored", "alias_of": "officina-deepseek-v4", "upstream": "officina",
+             "context_length": 262144, "max_tokens": 32768},
+            {"id": "officina-deepseek-v4-uncensored-fast", "alias_of": "officina-deepseek-v4", "upstream": "officina",
+             "context_length": 98304, "max_tokens": 12288},
+            {"id": "officina-qwen-4-fast-uncensored", "alias_of": "officina-qwen-4", "upstream": "officina",
+             "context_length": 98304, "max_tokens": 12288},
+            {"id": "officina-qwen-4-uncensored", "alias_of": "officina-qwen-4", "upstream": "officina",
+             "context_length": 262144, "max_tokens": 32768},
+            {"id": "officina-mistral-3-uncensored", "alias_of": "officina-mistral-3", "upstream": "officina",
+             "context_length": 131072, "max_tokens": 16384},
+            {"id": "officina-mistral-3", "upstream": "officina"}])
+        self.assertNotIn("officina-deepseek-v4", ids)
+        self.assertNotIn("officina-qwen-4", ids)
+        for model, window, output in (("officina-gemma-4-31b", 65536, 4096),
+                                      ("officina-gemma-4-31b-uncensored", 131072, 16384),
+                                      ("officina-deepseek-v4", 98304, 12288),
+                                      ("officina-deepseek-v4-uncensored", 262144, 32768),
+                                      ("officina-qwen-4", 98304, 12288),
+                                      ("officina-mistral-3", None, self.plugin.payg.OUTPUT_LIMIT)):
+            with self.subTest(model=model):
+                self.assertEqual(self.window_hint(model), window)
+                self.assertEqual(self.plugin.quotum.get_max_tokens(model), output)
+
+    def test_catalog_without_alias_of_keeps_unlisted_ids_unknown(self):
+        ids = self.alias_catalog([
+            {"id": "officina-gemma-4-31b-uncensored", "upstream": "officina", "context_length": 131072, "max_tokens": 16384}])
+        self.assertEqual(ids, ["officina-gemma-4-31b-uncensored"])
+        self.assertEqual(self.window_hint("officina-gemma-4-31b-uncensored"), 131072)
+        self.assertEqual(self.plugin.quotum.get_max_tokens("officina-gemma-4-31b-uncensored"), 16384)
+        self.assertIsNone(self.window_hint("officina-gemma-4-31b"))
+        self.assertEqual(self.plugin.quotum.get_max_tokens("officina-gemma-4-31b"), self.plugin.payg.OUTPUT_LIMIT)
 
     def test_other_payg_400_remains_format_error(self):
         self.payg()

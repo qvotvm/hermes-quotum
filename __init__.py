@@ -191,12 +191,24 @@ _PAYG_OUTPUT: dict[str, int] = {}
 _MODEL_CONTEXT: dict[str, dict[str, int]] = {}
 
 
+def _with_aliases(rows: Any, values: dict[str, int]) -> dict[str, int]:
+    # A row with alias_of also answers for its stock id, which stays out of the model list.
+    # A listed stock row keeps its own values; aliases of one stock id give it the smallest.
+    listed = {r["id"] for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)}
+    stock: dict[str, int] = {}
+    for r in rows:
+        if (isinstance(r, dict) and isinstance(r.get("id"), str) and r["id"] in values
+                and isinstance(r.get("alias_of"), str) and r["alias_of"] and r["alias_of"] not in listed):
+            stock[r["alias_of"]] = min(values[r["id"]], stock.get(r["alias_of"], values[r["id"]]))
+    return {**values, **stock}
+
+
 def _remember_context_lengths(mode: str, rows: Any) -> None:
-    _MODEL_CONTEXT[mode] = {
+    _MODEL_CONTEXT[mode] = _with_aliases(rows, {
         r["id"]: r["context_length"] for r in rows if isinstance(r, dict)
         and isinstance(r.get("id"), str) and type(r.get("context_length")) is int
         and 0 < r["context_length"] <= 2 ** 53 - 1
-    } if isinstance(rows, list) else {}
+    }) if isinstance(rows, list) else {}
 
 
 def _model_context_length(model: str | None) -> int | None:
@@ -793,10 +805,10 @@ class QuotumProfile(ProviderProfile):
                 rows = _get_json(f"{PAYG_BASE}/models", timeout=timeout).get("data") or []
                 _remember_context_lengths("payg", rows)
                 _PAYG_OUTPUT.clear()
-                _PAYG_OUTPUT.update({r["id"]: min(n for n in (r.get("default_max_tokens"), r.get("max_tokens"), r.get("max_completion_tokens"))
-                                                   if type(n) is int and n > 0)
-                                     for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)
-                                     and any(type(r.get(k)) is int and r[k] > 0 for k in ("default_max_tokens", "max_tokens", "max_completion_tokens"))})
+                _PAYG_OUTPUT.update(_with_aliases(rows, {r["id"]: min(n for n in (r.get("default_max_tokens"), r.get("max_tokens"), r.get("max_completion_tokens"))
+                                                                      if type(n) is int and n > 0)
+                                                        for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)
+                                                        and any(type(r.get(k)) is int and r[k] > 0 for k in ("default_max_tokens", "max_tokens", "max_completion_tokens"))}))
                 return [r["id"] for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)
                         and (r.get("privacy") in ("private", "anonymized") or r.get("upstream") == "officina")
                         and payg.model_id(r["id"], payg.credentials(api_key or ""))
