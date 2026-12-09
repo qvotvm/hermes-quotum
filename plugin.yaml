@@ -1,6 +1,6 @@
 name: quotum
 kind: model-provider
-version: 0.5.0
+version: 0.5.1
 description: A quotum seat, prepaid PAYG project or sponsored tester, with usage and dashboard records. A tester key (qt_…) goes in the same field.
 author: quotum
 requires_hermes: ">=0.21.5"
