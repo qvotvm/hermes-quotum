@@ -507,8 +507,8 @@ def _payg_client(client_kwargs: dict[str, Any], *, sponsored: bool = False) -> A
             if request.url.scheme != "https" or request.url.host != "quotum.org" or request.url.port not in (None, 443) or not request.url.path.startswith("/api/payg/v1/"):
                 raise ValueError("quotum payg inference requires https://quotum.org/api/payg/v1")
             expected_mode = "sponsored" if sponsored else "payg"
-            current_key = payg.sponsored_key() if sponsored else payg_key()
-            if payg.mode() != expected_mode or not current_key:
+            current_token = payg.sponsored_key() if sponsored else payg_key()
+            if payg.mode() != expected_mode or not current_token:
                 raise ValueError("quotum mode changed or key removed; recreate the client or restart Hermes and the gateway")
             if not sponsored and request.url.path.startswith("/api/payg/v1/sponsored"):
                 raise ValueError("quotum payg inference refuses the tester path")
@@ -518,7 +518,7 @@ def _payg_client(client_kwargs: dict[str, Any], *, sponsored: bool = False) -> A
             auth = request.headers.get("authorization", "")
             actual_key = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
             # Resolve the active mode's bearer for each request, including SDK clones.
-            request.headers["authorization"] = "Bearer " + current_key
+            request.headers["authorization"] = "Bearer " + current_token
             decision = None
             if request.method == "POST" and request.url.path.endswith("/chat/completions"):
                 officina = None
@@ -557,14 +557,14 @@ def _payg_client(client_kwargs: dict[str, Any], *, sponsored: bool = False) -> A
                 except (ValueError, AttributeError):
                     model = None
                 context_length = _model_context_length(model)
-                error = (payg.sponsored_error(response.status_code, payg.redact_keys(body, payg.credentials(actual_key, key, current_key)), context_length=context_length) if sponsored else
+                error = (payg.sponsored_error(response.status_code, payg.redact_keys(body, payg.credentials(actual_key, key, current_token)), context_length=context_length) if sponsored else
                          {"code": payg.public_error_code(response.status_code, body), "message": payg.error_message(response.status_code, body, context_length=context_length)})
                 headers = _error_headers(response.headers, terminal=True)
                 payg.close_quietly(response)
                 headers["x-should-retry"] = "false"
                 return _health_response(httpx.Response(response.status_code, headers=headers,
                                       json={"error": error}, request=request), decision)
-            return _health_response(_safe_stream(response, sponsored_mode=sponsored, payg_mode=True, streaming=_stream_requested(request), keys=payg.credentials(actual_key, key, current_key), request=request), decision)
+            return _health_response(_safe_stream(response, sponsored_mode=sponsored, payg_mode=True, streaming=_stream_requested(request), keys=payg.credentials(actual_key, key, current_token), request=request), decision)
 
         def close(self):
             payg.close_quietly(self.transport)
