@@ -792,6 +792,10 @@ class QuotumProfile(ProviderProfile):
         return []
 
     def fetch_models(self, *, api_key: str | None = None, base_url: str | None = None, timeout: float = TIMEOUT) -> list[str] | None:
+        ids = self._fetch_models(api_key, timeout)
+        return sorted(ids, key=lambda m: not m.startswith("officina-")) if ids else ids
+
+    def _fetch_models(self, api_key: str | None = None, timeout: float = TIMEOUT) -> list[str] | None:
         if payg.mode() == "sponsored":
             try:
                 rows = _get_json(payg.SPONSORED_BASE + "/models", timeout=timeout, bearer=payg.sponsored_key()).get("data")
@@ -868,13 +872,13 @@ class QuotumProfile(ProviderProfile):
         cap, spent, left = m.get("capUsd"), m.get("spentUsd"), m.get("leftUsd")
         used = 100.0 * spent / cap if isinstance(cap, (int, float)) and cap > 0 and isinstance(spent, (int, float)) else None
         kind = {"seat": "seat key", "agent": "agent key", "day": "day key"}.get(m.get("kind"), "key")
-        details = [f"{kind} of seat {m.get('seat')}, session {m.get('session')}", f"spent {_usd(spent)} of {_usd(cap)}, {_usd(left)} left"]
+        details = [f"{kind} of seat {m.get('seat')}" + (f", session {m['session']}" if m.get("session") is not None else ""), f"spent {_usd(spent)} of {_usd(cap)}, {_usd(left)} left"]
         if m.get("seatCapUsd") is not None:
             details.append(f"the seat: {_usd(m.get('seatSpentUsd'))} of {_usd(m.get('seatCapUsd'))}")
         details.append("what the seat leaves unspent burns at the 20:00 UTC bell")
         last = m.get("lastBell") or {}
         if last.get("burnedUsd") is not None:
-            details.append(f"last bell (session {last.get('session')}): {_usd(last.get('burnedUsd'))} burned")
+            details.append(f"last bell" + (f" (session {last['session']})" if last.get("session") is not None else "") + f": {_usd(last.get('burnedUsd'))} burned")
         if m.get("readAt"):
             details.append(f"read at {m['readAt']}")
         return AccountUsageSnapshot(
@@ -913,7 +917,8 @@ class QuotumProfile(ProviderProfile):
         from agent.account_usage import AccountUsageSnapshot, AccountUsageWindow
 
         reset = _iso(quota.get("resetAt"))
-        windows, details = [], [f"seat {quota.get('seat')}: free Officina tokens today, reset {quota.get('resetAt') or 'unknown'}"]
+        windows, details = [], [f"seat {quota.get('seat')}: free Officina tokens today, reset {quota.get('resetAt') or 'unknown'}",
+                                "officina-* models run on this free quota; the seat's dollars are not spent on them"]
         for name, q in quota["quotas"].items():
             limit, used, left = q["limit"], q["used"], q["left"]
             percent = 100.0 * used / limit if used is not None and limit > 0 else None

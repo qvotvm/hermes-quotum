@@ -3,6 +3,8 @@
 ## 0.5.2 (2026-12-09)
 
 - a stock model id named by a catalog row's `alias_of` (officina `-uncensored` aliases) gets that row's context window and output budget, without joining the model list; a listed stock row keeps its own values, and several aliases of one stock id give it the smallest.
+- officina models come first in the model picker; the rest keep the catalog order.
+- /usage no longer prints `session None` when the meter has no session; the officina quota block says officina models run on the free quota, not the seat's dollars.
 
 ## 0.5.1 (2026-12-09)
 
