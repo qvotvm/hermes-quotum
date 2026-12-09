@@ -3,7 +3,7 @@
   "label": "Seals",
   "description": "Your quotum seat seals, PAYG balance or tester balance, expiry and receipts.",
   "icon": "Award",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "tab": { "path": "/seals", "position": "after:analytics" },
   "entry": "dist/index.js",
   "css": "dist/style.css",
