@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 (unreleased)
+
+- the `quotum_usage` tool stays a separate standalone plugin, `quotum-usage`, installed from the `usage` folder (`hermes plugins install qvotvm/hermes-quotum/usage --enable`): Hermes does not call `register(ctx)` on a model-provider plugin. README now says so; a discovery test checks the provider loads without tools and `quotum-usage` registers exactly one tool.
+
 ## 0.5.0 (2026-12-09)
 
 - route officina models through the quotum gateway with the seat key, also in PAYG mode. send reasoning on/off to the gateway for officina and PAYG.

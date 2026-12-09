@@ -14,6 +14,12 @@ Then the plugin:
 hermes plugins install qvotvm/hermes-quotum --enable
 ```
 
+The `quotum_usage` tool (free Officina quota left on the seat) is a second plugin, `quotum-usage`, in the repo's `usage` folder. The provider plugin does not register tools, so install it separately:
+
+```
+hermes plugins install qvotvm/hermes-quotum/usage --enable
+```
+
 Put the key from [quotum.org/seat](https://quotum.org/seat) in `~/.hermes/.env`:
 
 ```
@@ -70,7 +76,7 @@ tester calls have no SDK retries. invalid keys may also mean the tester window e
 |---|---|---|
 | seat chat completions | api.venice.ai | your prompts, the model's replies and the key, straight from your machine to Venice |
 | seat chat completions for `officina-*` models | api.quotum.org/v1/chat/completions | your prompts and the seat key; quotum's Officina servers run these open models and return the reply |
-| the `quotum_usage` tool | api.quotum.org/v1/meter | the seat key; the seat's free Officina quota per model, returned to you and never shown to the model |
+| the `quotum_usage` tool (the separate `quotum-usage` plugin from `usage`) | api.quotum.org/v1/meter | the seat key; the seat's free Officina quota per model, returned to you and never shown to the model |
 | model list and optional preflight prices | quotum.org/api/seat/models | nothing of yours: the public catalog of the seat's models |
 | `/usage`, 402 reset guidance and optional preflight | quotum.org/api/meter/&lt;h&gt; | h, the first 16 hex characters of the key's sha256, and the plugin version in a header. The key itself is never sent to quotum.org; only `officina-*` chat and `quotum_usage` send it, to api.quotum.org |
 | model health (unless `QUOTUM_MODEL_HEALTH=off`) | metrics.venice.ai/v1/index.json and checked model details | no key; public uptime and latency metrics |
