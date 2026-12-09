@@ -3,6 +3,7 @@
 ## 0.5.1 (unreleased)
 
 - the `quotum_usage` tool stays a separate standalone plugin, `quotum-usage`, installed from the `usage` folder (`hermes plugins install qvotvm/hermes-quotum/usage --enable`): Hermes does not call `register(ctx)` on a model-provider plugin. README now says so; a discovery test checks the provider loads without tools and `quotum-usage` registers exactly one tool.
+- officina models stay in the model list whatever privacy label the catalog gives them (PAYG rows with `upstream: officina`, seat rows with `source: officina`); other models still need a private or anonymized label.
 
 ## 0.5.0 (2026-12-09)
 

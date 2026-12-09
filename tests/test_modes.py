@@ -243,6 +243,13 @@ class ModesTest(unittest.TestCase):
         self.assertEqual(self.plugin.quotum.fetch_models(), ["openai-gpt-6-luna"])
         self.assertIsNone(self.seen[0].get_header("Authorization"))
 
+    def test_payg_catalog_keeps_officina_without_privacy_label(self):
+        self.payg()
+        self.json_routes({self.plugin.PAYG_BASE + "/models": {"data": [
+            {"id": "officina-qwen4-35b", "privacy": "none", "upstream": "officina", "type": "text", "endpoints": ["/chat/completions"]},
+            {"id": "openai-gpt-6-luna", "privacy": "none", "type": "text", "endpoints": ["/chat/completions"]}]}})
+        self.assertEqual(self.plugin.quotum.fetch_models(), ["officina-qwen4-35b"])
+
     def test_payg_usage_balance_units_and_pending_receipts(self):
         self.payg()
         self.json_routes({self.plugin.PAYG_BASE + "/meter": METER, self.plugin.PAYG_BASE + "/status": {"intake": False}})

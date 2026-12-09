@@ -625,7 +625,7 @@ def catalog(timeout: float = TIMEOUT) -> list[dict[str, Any]]:
             rows = _get_json(f"{SITE}/api/seat/models", timeout=timeout).get("models") or []
             rows = [{"id": r["id"], "privacy": r["privacy"], "in": payg._amount(r.get("in")), "out": payg._amount(r.get("out"))}
                     for r in rows if isinstance(r, dict) and payg.model_id(r.get("id"), payg.credentials())
-                    and r.get("privacy") in ("private", "anonymized") and not r.get("offline")]
+                    and (r.get("privacy") in ("private", "anonymized") or r.get("source") == "officina") and not r.get("offline")]
         except Exception:
             rows = []
         _CATALOG_CACHE = (time.monotonic(), rows)
@@ -798,7 +798,7 @@ class QuotumProfile(ProviderProfile):
                                      for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)
                                      and any(type(r.get(k)) is int and r[k] > 0 for k in ("default_max_tokens", "max_tokens", "max_completion_tokens"))})
                 return [r["id"] for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)
-                        and r.get("privacy") in ("private", "anonymized")
+                        and (r.get("privacy") in ("private", "anonymized") or r.get("upstream") == "officina")
                         and payg.model_id(r["id"], payg.credentials(api_key or ""))
                         and r.get("type", "text") == "text" and r.get("available", True) is not False
                         and "/chat/completions" in r.get("endpoints", ["/chat/completions"])]
