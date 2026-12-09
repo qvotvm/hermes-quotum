@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 KEY_ENV = "QUOTUM_PAYG_KEY"
 OUTPUT_LIMIT = 8192
 BASE = "https://quotum.org/api/payg/v1"

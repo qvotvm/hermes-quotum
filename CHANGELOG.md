@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2 (2026-12-09)
+
+- a stock model id named by a catalog row's `alias_of` (officina `-uncensored` aliases) gets that row's context window and output budget, without joining the model list; a listed stock row keeps its own values, and several aliases of one stock id give it the smallest.
+
 ## 0.5.1 (2026-12-09)
 
 - the `quotum_usage` tool stays a separate standalone plugin, `quotum-usage`, installed from the `usage` folder (`hermes plugins install qvotvm/hermes-quotum/usage --enable`): Hermes does not call `register(ctx)` on a model-provider plugin. README now says so; a discovery test checks the provider loads without tools and `quotum-usage` registers exactly one tool.

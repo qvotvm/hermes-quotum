@@ -33,7 +33,7 @@ def usage() -> dict:
     key = _seat_key()
     if not key:
         return {"error": f"{KEY_ENV} is not set in the active Hermes profile; get the seat key at https://quotum.org/seat and add it in Hermes settings. do not search files for it."}
-    request = urllib.request.Request(METER, headers={"authorization": "Bearer " + key, "accept": "application/json", "user-agent": "hermes-quotum-usage/0.5.1"})
+    request = urllib.request.Request(METER, headers={"authorization": "Bearer " + key, "accept": "application/json", "user-agent": "hermes-quotum-usage/0.5.2"})
     try:
         with urllib.request.urlopen(request, timeout=10) as response:
             data = json.loads(response.read())
