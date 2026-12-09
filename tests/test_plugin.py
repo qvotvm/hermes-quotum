@@ -258,6 +258,8 @@ class PluginTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         self.assertEqual(json.loads((root / "dashboard/manifest.json").read_text())["version"], plugin.VERSION)
         self.assertIn(f"version: {plugin.VERSION}\n", (root / "plugin.yaml").read_text())
+        self.assertIn(f"version: {plugin.VERSION}\n", (root / "usage/plugin.yaml").read_text())
+        self.assertIn(f'"user-agent": "hermes-quotum-usage/{plugin.VERSION}"', (root / "usage/__init__.py").read_text())
 
     def test_metadata_headers_and_redirect_block(self):
         send = MagicMock(side_effect=lambda *a, **kw: io.StringIO('{"leftUsd":1}'))
