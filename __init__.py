@@ -862,12 +862,13 @@ class QuotumProfile(ProviderProfile):
                 sponsored = mode == "sponsored"
                 rows = _get_json((payg.SPONSORED_BASE if sponsored else PAYG_BASE) + "/models",
                                  bearer=payg.sponsored_key() if sponsored else None).get("data")
-                # Marked read only after an answer: an outage leaves the next lookup free to try again.
-                _CONTEXT_READ.add(mode)
-                if mode not in _MODEL_CONTEXT:
-                    _remember_context_lengths(mode, rows)
-                context = next((r["context_length"] for r in rows if isinstance(r, dict) and r.get("id") == model
-                                and type(r.get("context_length")) is int and r["context_length"] > 0), None) if isinstance(rows, list) else None
+                # Marked read only after a catalog answer: an outage leaves the next lookup free to try again.
+                if isinstance(rows, list):
+                    _CONTEXT_READ.add(mode)
+                    if mode not in _MODEL_CONTEXT:
+                        _remember_context_lengths(mode, rows)
+                    context = _model_context_length(model) or next((r["context_length"] for r in rows if isinstance(r, dict) and r.get("id") == model
+                                                                    and type(r.get("context_length")) is int and r["context_length"] > 0), None)
             except Exception:
                 logger.debug("quotum: catalog context unavailable")
         return context

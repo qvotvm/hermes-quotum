@@ -134,7 +134,7 @@ function Seals({ ctx, record }) {
           jsx('div', { className: 'truncate text-sm text-(--ui-text-primary)', children: r.name ?? r.id }),
           jsx('div', { className: 'text-xs text-(--ui-text-secondary)', children: r.tier ? TIERS[r.tier - 1] : 'not yet' }),
           jsx('div', { className: 'text-xs tabular-nums text-(--ui-text-tertiary)', children: r.next ? `${r.count.toLocaleString()} so far · ${TIERS[r.tier]} at ${r.next.toLocaleString()}` : `${r.count.toLocaleString()} so far · top tier` }),
-          typeof r.rarity === 'number' && record?.count > 0 ? jsx('div', { className: 'text-xs tabular-nums text-(--ui-text-tertiary)', children: `held by ${Math.max(1, Math.round(r.rarity * record.count)).toLocaleString()} of ${record.count.toLocaleString()} wallets` }) : null,
+          r.tier > 0 && typeof r.rarity === 'number' && r.rarity > 0 && record?.count > 0 ? jsx('div', { className: 'text-xs tabular-nums text-(--ui-text-tertiary)', children: `held by ${Math.round(r.rarity * record.count).toLocaleString()} of ${record.count.toLocaleString()} wallets` }) : null,
         ] }),
       ],
     }, r.id)) }),

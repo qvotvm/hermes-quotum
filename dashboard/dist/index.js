@@ -70,7 +70,7 @@
       h("b", null, hidden ? "???" : s.name),
       h("p", { className: "qs-description" }, hidden ? "A secret seal. Its name is revealed when held." : s.description || COUNTS[s.id] || "Counted from chain logs and bell receipts."),
       hidden ? null : h(Steps, { filled }),
-      hidden ? null : h("small", null, line, props.rarity != null && props.total > 0 ? `. held by ${Math.max(1, Math.round(props.rarity * props.total)).toLocaleString()} of ${props.total.toLocaleString()} wallets` : ""),
+      hidden ? null : h("small", null, line, props.rarity > 0 && props.total > 0 ? `. held by ${Math.round(props.rarity * props.total).toLocaleString()} of ${props.total.toLocaleString()} wallets` : ""),
       h("small", { className: "qs-verify" }, "verify against the record root on Robinhood Chain: ",
         h("a", { href: "https://quotum.org/record?w=" + encodeURIComponent(props.wallet), target: "_blank", rel: "noopener" }, "quotum.org/record?w=" + props.wallet)));
   }

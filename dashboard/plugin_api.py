@@ -59,10 +59,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         raise urllib.error.HTTPError(req.full_url, code, "quotum metadata redirects are disabled", headers, fp)
 
 
+API_METER = "https://api.quotum.org/v1/meter"
+
+
 def _get(path: str, *, bearer: str | None = None) -> Dict[str, Any]:
     headers = {"x-quotum-plugin": VERSION, "user-agent": f"hermes-quotum/{VERSION}"}
     # PAYG uses its fixed host, including public status; QUOTUM_SITE is seat-only.
-    url = payg_helpers.BASE + path.removeprefix("/api/payg/v1") if path.startswith("/api/payg/v1/") else SITE + path
+    # The seat key goes only to api.quotum.org (/v1/meter), as the quotum_usage tool sends it; never to quotum.org.
+    url = API_METER if path == "/v1/meter" else payg_helpers.BASE + path.removeprefix("/api/payg/v1") if path.startswith("/api/payg/v1/") else SITE + path
     req = urllib.request.Request(url, headers=headers)
     if bearer:
         req.add_unredirected_header("authorization", f"Bearer {bearer}")
@@ -198,7 +202,7 @@ def desk() -> Dict[str, Any]:
             out["seat"] = None if m.get("error") else payg_helpers.seat_meter(m, payg_helpers.credentials(key))
             if m.get("error"):
                 out["seatError"] = m["error"]
-            q = _get("/api/payg/v1/meter", bearer=key)
+            q = _get("/v1/meter", bearer=key)
             out["quota"] = None if q.get("error") else payg_helpers.seat_quota(q, payg_helpers.credentials(key))
     wallet = _env("QUOTUM_WALLET")
     if key or wallet:
