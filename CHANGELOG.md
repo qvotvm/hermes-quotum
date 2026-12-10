@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.3 (2026-12-11)
+## 0.5.3 (2026-12-10)
 
 - a Hermes Desktop page (`desktop/plugin.js`): seat cap and next bell, free Officina tokens per model, PAYG balance and seals in one view. Desktop ships package pages off; turn it on in Settings → Plugins → quotum.
 - seals say how many wallets of the latest record hold them (`held by 1 of 695 wallets`) instead of a percentage, and name the next tier (`26 so far · Diamond at 40`); the record's wallet count now passes the response allowlist.
