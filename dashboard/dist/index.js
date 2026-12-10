@@ -70,7 +70,7 @@
       h("b", null, hidden ? "???" : s.name),
       h("p", { className: "qs-description" }, hidden ? "A secret seal. Its name is revealed when held." : s.description || COUNTS[s.id] || "Counted from chain logs and bell receipts."),
       hidden ? null : h(Steps, { filled }),
-      hidden ? null : h("small", null, line, props.rarity != null ? `. ${Math.round(props.rarity * 1000) / 10}% of records hold it` : ""),
+      hidden ? null : h("small", null, line, props.rarity != null && props.total > 0 ? `. held by ${Math.max(1, Math.round(props.rarity * props.total)).toLocaleString()} of ${props.total.toLocaleString()} wallets` : ""),
       h("small", { className: "qs-verify" }, "verify against the record root on Robinhood Chain: ",
         h("a", { href: "https://quotum.org/record?w=" + encodeURIComponent(props.wallet), target: "_blank", rel: "noopener" }, "quotum.org/record?w=" + props.wallet)));
   }
@@ -133,7 +133,7 @@
       const seals = cat.filter(function (s) { return s.family === f; });
       if (!seals.length) return null;
       return h("section", { key: f, className: "qs-fam" }, h("h2", null, FAMILY[f]),
-        h("div", { className: "qs-grid" }, seals.map(function (s) { return h(Seal, { key: s.id, seal: s, tier: rec.seals[s.id], count: rec.counts[s.id], rarity: d.rarity && d.rarity[s.id], wallet: d.wallet }); })));
+        h("div", { className: "qs-grid" }, seals.map(function (s) { return h(Seal, { key: s.id, seal: s, tier: rec.seals[s.id], count: rec.counts[s.id], rarity: d.rarity && d.rarity[s.id], total: d.count, wallet: d.wallet }); })));
     });
     return h("div", { className: "qs" }, head, families, hidden ? h("p", { className: "qs-note" }, `${hidden} secret seals not found yet.`) : null,
       h("p", { className: "qs-note" }, "This is a community plugin, not affiliated with Nous Research."));

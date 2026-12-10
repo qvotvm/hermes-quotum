@@ -60,8 +60,8 @@ class DiscoveryTests(unittest.TestCase):
                                     env=env, cwd=tmp, capture_output=True, text=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         out = json.loads(result.stdout.strip().splitlines()[-1])
-        self.assertEqual(out['scan'], [['quotum', 'quotum', 'model-provider', '0.5.2', []],
-                                       ['quotum-usage', 'quotum-usage', 'standalone', '0.5.2', ['quotum_usage']]])
+        self.assertEqual(out['scan'], [['quotum', 'quotum', 'model-provider', '0.5.3', []],
+                                       ['quotum-usage', 'quotum-usage', 'standalone', '0.5.3', ['quotum_usage']]])
         self.assertEqual(out['loaded']['quotum'], {'tools': [], 'module': False, 'error': None})
         self.assertEqual(out['loaded']['quotum-usage'], {'tools': ['quotum_usage'], 'module': True, 'error': None})
         self.assertEqual(out['toolset'], 'quotum')

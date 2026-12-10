@@ -1,6 +1,6 @@
 name: quotum-usage
 kind: standalone
-version: 0.5.2
+version: 0.5.3
 requires_hermes: ">=0.21.5"
 description: "quotum usage for Hermes Agent: free Officina quota left on your seat, per model, with the reset time. Reads the seat key from the active profile and never shows it."
 author: quotum

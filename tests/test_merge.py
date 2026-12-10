@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 from unittest.mock import patch
 
@@ -174,7 +175,14 @@ class MergeTest(Base):
         forbidden = [chr(0x2014).encode(), ('/' + 'Users/').encode()]
         address = re.compile(rb'0x[0-9a-fA-F]{40}')
         ip = re.compile(rb'(?<![\d.])(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\d.])')
-        for path in sorted(ROOT.rglob('*')):
+        # A checkout ships what git sees (tracked plus untracked, minus .gitignore); .git and caches never ship.
+        if (ROOT / '.git').exists():
+            listed = subprocess.run(['git', '-C', str(ROOT), 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+                                    capture_output=True, check=True).stdout.split(b'\0')
+            paths = [ROOT / name.decode() for name in listed if name]
+        else:
+            paths = [p for p in ROOT.rglob('*') if not {'__pycache__', '.pytest_cache'} & set(p.relative_to(ROOT).parts)]
+        for path in sorted(paths):
             if not path.is_file():
                 continue
             raw = path.read_bytes()

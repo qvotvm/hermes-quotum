@@ -95,7 +95,7 @@ There is no telemetry, no wallet code and no self-update. The seat meter is read
 From 0.2.0 the plugin adds a **Seals** tab to `hermes dashboard`, next to Analytics. It shows your seat's record: seals from
 Copper to Olympian for holding through bells, using the seat, sealed calls and burns, each counted from chain logs and bell
 receipts. Secret seals show a lock and `???` until held. The record of every wallet is rebuilt and put on chain as one merkle root
-after each bell, and anyone can recompute it (`node verify.mjs --record <address>`, see quotum.org/docs). Set `QUOTUM_WALLET`
+after each bell (a 0-value transaction whose input is the text `quotum-record v1 <session> <root> <wallets>`; it emits no logs), and anyone can recompute it (`node verify.mjs --record <address>`, see quotum.org/docs). Set `QUOTUM_WALLET`
 in `~/.hermes/.env` to read another wallet's record instead of your seat's.
 
 Hermes' bundled Achievements page currently has no hook for outside achievements, so seals remain in the **Seals** tab.
@@ -104,6 +104,14 @@ and awarded tiers, with engraved tier icons (unheld seals are dimmed, secrets st
 there is no separate dashboard plugin to enable. Each card explains its count and links to `quotum.org/record?w=<wallet>` to verify against the record
 root on Robinhood Chain. This is compatibility with that record, not a rename or a local Hermes unlock. Successful records
 are cached in memory for 120 seconds per selected identity; errors are retried on the next request. Nothing is written on chain.
+
+## Hermes Desktop page
+
+From 0.5.3 the plugin also ships a page for Hermes Desktop, in the repo's `desktop` folder. Hermes installs it with the plugin, but Desktop keeps the page of a plugin package off until you turn it on: open **Settings → Plugins**, find **quotum** and switch it on. A **quotum** entry then appears in the sidebar.
+
+The page shows the seat's dollar cap for the session and the time to the next bell, the free Officina tokens left per model, the PAYG balance when a PAYG key is set, and the seat's seals with how many wallets in the latest record hold each one. It reads the same local plugin routes as the dashboard (`/api/plugins/quotum/desk` and `/api/plugins/quotum/seal-art`), so the seat key stays in Hermes's backend and never reaches the page.
+
+Desktop reads the key of the profile it runs on. If Desktop is connected to a remote or SSH host, the page shows that host's key, or nothing if the plugin is not installed there.
 
 ## Models
 

@@ -189,6 +189,7 @@ def _private_trace(name: str, info: dict) -> None:
 OUTPUT_BUDGET_CODE = "quotum_reasoning_budget_exhausted"
 _PAYG_OUTPUT: dict[str, int] = {}
 _MODEL_CONTEXT: dict[str, dict[str, int]] = {}
+_CONTEXT_READ: set[str] = set()
 
 
 def _with_aliases(rows: Any, values: dict[str, int]) -> dict[str, int]:
@@ -482,9 +483,9 @@ def _quotum_client(client_kwargs: dict[str, Any]) -> Any:
                     try:
                         data = json.loads(response.read()).get("error", {})
                         if data.get("code") == "seat-quota-exhausted":
-                            quota_error = f"quotum seat quota exhausted for {data.get('bucket', 'unknown')}. resets {data.get('reset', 'at 00:00Z')}."
+                            quota_error = f"quotum seat quota exhausted for {data.get('bucket', 'unknown')}. resets {data.get('reset') or 'at 20:00Z'}."
                         elif data.get("code") == "paid-officina-starts-next-session":
-                            quota_error = "quotum seat free quota for this model is used up; paid officina is not on for this seat yet. pick another officina-* model or wait for 00:00Z."
+                            quota_error = f"quotum seat free quota for this model is used up; paid officina is not on for this seat yet. pick another officina-* model or wait for the reset {data.get('reset') or 'at 20:00Z'}."
                     except (ValueError, AttributeError):
                         pass
                 payg.close_quietly(response)
@@ -750,8 +751,11 @@ def classify_error(error: Any = None, *, status_code: int | None = None, error_c
                 "error_context": {"message": payg.sponsored_error(status_code, body or {"code": error_code, "message": message})["message"]}}
     if payg_key():
         if status_code in (401, 402, 403, 503):
+            # Only paused-soft (a planned restart) is retried with Hermes's own capped backoff; reconciliation-required and
+            # model-unavailable also cover a hard lock and an owner pause, so they stop the turn at once.
+            retry = status_code == 503 and "paused-soft" in {error_code, payg.error_code(body)}
             return {"reason": "auth_permanent" if status_code in (401, 403) else "billing" if status_code == 402 else "server_error",
-                    "retryable": False, "should_rotate_credential": False, "should_fallback": False,
+                    "retryable": retry, "should_rotate_credential": False, "should_fallback": False,
                     "error_context": {"message": payg.error_message(status_code, body or {"code": error_code})}}
         return None
     if status_code == 402:
@@ -847,6 +851,26 @@ class QuotumProfile(ProviderProfile):
         if payg.mode() != "seat":
             return _payg_client(client_kwargs, sponsored=payg.mode() == "sponsored")
         return _quotum_client(client_kwargs)
+
+    def get_model_context_length(self, model: str) -> int | None:
+        # Without this Hermes guesses the window from the model name (1,048,576 for officina-inkling-2-mini) and never compresses in time.
+        context = _model_context_length(model)
+        mode = payg.mode()
+        # One catalog read per mode and process: a miss or an outage never turns into a network call per lookup.
+        if context is None and isinstance(model, str) and mode not in _CONTEXT_READ:
+            try:
+                sponsored = mode == "sponsored"
+                rows = _get_json((payg.SPONSORED_BASE if sponsored else PAYG_BASE) + "/models",
+                                 bearer=payg.sponsored_key() if sponsored else None).get("data")
+                # Marked read only after an answer: an outage leaves the next lookup free to try again.
+                _CONTEXT_READ.add(mode)
+                if mode not in _MODEL_CONTEXT:
+                    _remember_context_lengths(mode, rows)
+                context = next((r["context_length"] for r in rows if isinstance(r, dict) and r.get("id") == model
+                                and type(r.get("context_length")) is int and r["context_length"] > 0), None) if isinstance(rows, list) else None
+            except Exception:
+                logger.debug("quotum: catalog context unavailable")
+        return context
 
     def get_max_tokens(self, model: str | None) -> int | None:
         if payg.mode() == "sponsored":

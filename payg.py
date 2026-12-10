@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-VERSION = "0.5.2"
+VERSION = "0.5.3"
 KEY_ENV = "QUOTUM_PAYG_KEY"
 OUTPUT_LIMIT = 8192
 BASE = "https://quotum.org/api/payg/v1"
@@ -287,7 +287,7 @@ def seat_record(value: dict, keys: tuple[str, ...]) -> dict:
     if value.get("error"):
         # The caller already converted network/error envelopes to local messages.
         return {"error": _text(value["error"])}
-    result = {k: _count(value.get(k)) for k in ("seat", "session")}
+    result = {k: _count(value.get(k)) for k in ("seat", "session", "count")}
     for name, digits in (("wallet", 40), ("rootTx", 64)):
         text = value.get(name)
         result[name] = text if isinstance(text, str) and re.fullmatch(r"0x[0-9a-fA-F]{" + str(digits) + "}", text) else None

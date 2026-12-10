@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3 (2026-12-11)
+
+- a Hermes Desktop page (`desktop/plugin.js`): seat cap and next bell, free Officina tokens per model, PAYG balance and seals in one view. Desktop ships package pages off; turn it on in Settings → Plugins → quotum.
+- seals say how many wallets of the latest record hold them (`held by 1 of 695 wallets`) instead of a percentage, and name the next tier (`26 so far · Diamond at 40`); the record's wallet count now passes the response allowlist.
+- the seat's free Officina quota resets at the bell (20:00Z) in messages, or at the reset time the gateway sends.
+- context windows come from the catalog once per mode; a 503 `paused-soft` is retried, while reconciliation and model-unavailable stay terminal.
 ## 0.5.2 (2026-12-09)
 
 - a stock model id named by a catalog row's `alias_of` (officina `-uncensored` aliases) gets that row's context window and output budget, without joining the model list; a listed stock row keeps its own values, and several aliases of one stock id give it the smallest.

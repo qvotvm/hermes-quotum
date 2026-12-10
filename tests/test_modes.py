@@ -208,7 +208,7 @@ class ModesTest(unittest.TestCase):
                 self.assertNotIn("credit", str(caught.exception).lower())
                 self.assertEqual(len(seen), 1)
                 verdict = self.plugin.classify_error(status_code=status, body={"error": {"code": code}})
-                self.assertFalse(verdict["retryable"])
+                self.assertEqual(verdict["retryable"], code == "paused-soft")
 
     def test_payg_explicit_idempotency_is_preserved(self):
         self.payg()

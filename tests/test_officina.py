@@ -36,6 +36,19 @@ class OfficinaTest(unittest.TestCase):
         self.assertIn('officina-inkling-2-mini', str(raised.exception))
         self.assertIn('2026-12-07T00:00:00Z', str(raised.exception))
 
+    def test_quota_error_without_reset_names_the_bell_not_midnight(self):
+        for code in ('seat-quota-exhausted', 'paid-officina-starts-next-session'):
+            client = self.sdk_client(lambda request, code=code: httpx.Response(402, json={"error": {"code": code, "bucket": "officina-qwen4-35b"}}))
+            with self.assertRaises(openai.APIStatusError) as raised:
+                client.chat.completions.create(model='officina-qwen4-35b', messages=[{"role": "user", "content": "hi"}])
+            self.assertIn('20:00Z', str(raised.exception)); self.assertNotIn('00:00Z.', str(raised.exception).replace('20:00Z', ''))
+
+    def test_paid_officina_error_names_keeper_reset(self):
+        client = self.sdk_client(lambda request: httpx.Response(402, json={"error": {"code": "paid-officina-starts-next-session", "reset": "2026-12-10T20:00:00Z"}}))
+        with self.assertRaises(openai.APIStatusError) as raised:
+            client.chat.completions.create(model='officina-qwen4-35b', messages=[{"role": "user", "content": "hi"}])
+        self.assertIn('2026-12-10T20:00:00Z', str(raised.exception))
+
     def _payg_officina(self, model):
         self.payg = test_modes.ModesTest.payg.__get__(self)
         self.payg()

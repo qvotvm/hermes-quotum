@@ -9,6 +9,7 @@ the project bearer. Only presentation metadata reaches the browser.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib.util
 import json
@@ -174,3 +175,48 @@ def _read_record(wallet: str, key: str) -> Dict[str, Any]:
         return {"seat": seat, **r}
     r = _get("/api/record?" + urlencode({"w": wallet}))
     return {"seat": seat, "wallet": wallet, **r}
+
+
+_TIERS = ("copper", "silver", "gold", "diamond", "olympian")
+_ART = Path(__file__).resolve().parent / "dist" / "seals"
+
+
+@router.get("/desk")
+def desk() -> Dict[str, Any]:
+    """Hermes Desktop page: seat cap, free Officina quota per model, PAYG balance and seals in one read."""
+    try:
+        payg_key, key = payg_helpers.payg_project_key(), _env("QUOTUM_SEAT_KEY")
+    except payg_helpers.SecretScopeUnavailable:
+        return {"error": payg_helpers.SECRET_SCOPE_MESSAGE}
+    out: Dict[str, Any] = {"version": VERSION, "payg": payg_account() if payg_key else None}
+    if key:
+        handle = _meter_handle(key)
+        if handle is None:
+            out["seatError"] = _handle_module.PROXY_MESSAGE
+        else:
+            m = _get("/api/meter/" + handle)
+            out["seat"] = None if m.get("error") else payg_helpers.seat_meter(m, payg_helpers.credentials(key))
+            if m.get("error"):
+                out["seatError"] = m["error"]
+            q = _get("/api/payg/v1/meter", bearer=key)
+            out["quota"] = None if q.get("error") else payg_helpers.seat_quota(q, payg_helpers.credentials(key))
+    wallet = _env("QUOTUM_WALLET")
+    if key or wallet:
+        r = payg_helpers.seat_record(_read_record(wallet, key), payg_helpers.credentials(key))
+        out["record"] = None if r.get("error") else r
+        if r.get("error"):
+            out["recordError"] = r["error"]
+    return out
+
+
+@router.get("/seal-art")
+def seal_art(names: str = "") -> Dict[str, Any]:
+    """Seal art as data URIs, only the names asked for: the Desktop page has no static file route of its own."""
+    art, wanted = {}, set(names.split(",")[:64])
+    for path in sorted(_ART.glob("*.webp")):
+        name = path.stem
+        if name not in wanted:
+            continue
+        if name == "secret" or (name.rsplit("-", 1)[0] in payg_helpers.SEAL_IDS and name.rsplit("-", 1)[-1] in _TIERS):
+            art[name] = "data:image/webp;base64," + base64.b64encode(path.read_bytes()).decode()
+    return {"art": art}
