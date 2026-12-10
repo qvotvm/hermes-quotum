@@ -123,18 +123,18 @@ function Seals({ ctx, record }) {
   const art = useQuery({ queryKey: ['quotum', 'seal-art', names], queryFn: () => ctx.rest(`/seal-art?names=${encodeURIComponent(names)}`), enabled: !!names, staleTime: Infinity, retry: false }).data?.art ?? {}
   const secrets = (record?.catalog ?? []).filter(s => s.secret && !(record?.record?.seals?.[s.id] > 0)).length
   return jsxs('div', { children: [
-    jsx('ul', { className: 'grid gap-x-4 gap-y-5', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }, children: rows.map(r => jsxs('li', {
+    jsx('ul', { className: 'grid gap-x-4 gap-y-5', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))' }, children: rows.map(r => jsxs('li', {
       className: 'flex items-start gap-3', style: { opacity: r.tier ? 1 : 0.55 },
       title: r.description ?? undefined,
       children: [
         r.art && art[r.art]
           ? jsx('img', { src: art[r.art], alt: '', width: 44, height: 44, style: { flex: 'none', width: '44px', height: '44px' } })
-          : jsx('span', { 'aria-hidden': true, style: { flex: 'none', width: '44px', height: '44px', borderRadius: '50%', border: '1px dashed var(--ui-stroke-secondary)' } }),
+          : jsx('span', { 'aria-hidden': true, className: 'text-sm text-(--ui-text-secondary)', style: { flex: 'none', width: '44px', height: '44px', borderRadius: '50%', border: r.tier ? '1px solid var(--ui-stroke-secondary)' : '1px dashed var(--ui-stroke-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }, children: r.tier ? TIERS[r.tier - 1][0] : null }),
         jsxs('div', { className: 'min-w-0', children: [
-          jsx('div', { className: 'truncate text-sm text-(--ui-text-primary)', children: r.name ?? r.id }),
+          jsx('div', { className: 'text-sm leading-snug text-(--ui-text-primary)', children: r.name ?? r.id }),
           jsx('div', { className: 'text-xs text-(--ui-text-secondary)', children: r.tier ? TIERS[r.tier - 1] : 'not yet' }),
-          jsx('div', { className: 'text-xs tabular-nums text-(--ui-text-tertiary)', children: r.next ? `${r.count.toLocaleString()} so far · ${TIERS[r.tier]} at ${r.next.toLocaleString()}` : `${r.count.toLocaleString()} so far · top tier` }),
-          r.tier > 0 && typeof r.rarity === 'number' && r.rarity > 0 && record?.count > 0 ? jsx('div', { className: 'text-xs tabular-nums text-(--ui-text-tertiary)', children: `held by ${Math.round(r.rarity * record.count).toLocaleString()} of ${record.count.toLocaleString()} wallets` }) : null,
+          jsx('div', { className: 'text-xs tabular-nums text-(--ui-text-tertiary)', children: r.next ? `${r.count.toLocaleString()} so far · ${TIERS[r.tier]}\u00a0at\u00a0${r.next.toLocaleString()}` : `${r.count.toLocaleString()} so far · top tier` }),
+          r.tier > 0 && typeof r.rarity === 'number' && r.rarity > 0 && record?.count > 0 ? jsx('div', { className: 'text-xs tabular-nums text-(--ui-text-tertiary)', children: `held by ${Math.round(r.rarity * record.count).toLocaleString()}\u00a0of\u00a0${record.count.toLocaleString()}\u00a0wallets` }) : null,
         ] }),
       ],
     }, r.id)) }),
